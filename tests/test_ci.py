@@ -98,12 +98,6 @@ class TestReplayReport(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.work_dir)
 
-    def write_results(self, artifact: str, run_dir: str, results: dict):
-        path = self.work_dir / artifact / 'test_results' / run_dir / 'test_results.json'
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps(results), 'utf-8')
-        return path
-
     def test_replay_uploads_outcome(self):
         def Job(name, conclusion):
             return {'name': name, 'conclusion': conclusion}
