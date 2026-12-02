@@ -201,7 +201,7 @@ parser.add_argument(
 )
 parser.add_argument(
     '--shard',
-    help='Only with --ci: run only this part of the known good replays, ex: 2/4. Shards are balanced by frame count',
+    help='Run only this part of the known good replays, ex: 2/6. Shards hold whole quests and are balanced by how long their replays take',
 )
 parser.add_argument(
     '--extra_args',
@@ -216,6 +216,9 @@ parser.add_argument(
 args = parser.parse_args()
 if args.refresh_known_good:
     args.update = True
+    args.only_known_good = True
+if args.ci:
+    args.update = False
     args.only_known_good = True
 
 # The bucket players' replays are uploaded to.
@@ -627,7 +630,9 @@ def get_known_good_replays() -> dict[str, dict]:
 def run_replays():
     if args.update:
         mode = 'update'
-    elif args.assertmode:
+    elif args.ci and args.replay:
+        mode = 'replay'
+    else:
         mode = 'assert'
 
     known_good = get_known_good_replays() if args.only_known_good else {}
@@ -641,10 +646,17 @@ def run_replays():
         # originals, nor whole quest releases), which is what lets a refresh
         # run in CI.
         wanted_keys = args.only or list(known_good)
+        # Shard first, so each shard downloads only what it runs.
+        if args.shard:
+            wanted_keys = get_shard(wanted_keys, known_good, args.shard)
         original_keys = prepare_known_good_replays(wanted_keys)
-        if args.refresh_known_good and len(original_keys) < len(wanted_keys):
+        # A known good replay whose quest went missing from the database would
+        # otherwise drop out of CI, or of a refresh, without anyone noticing.
+        if (args.ci or args.refresh_known_good) and len(original_keys) < len(
+            wanted_keys
+        ):
             print(
-                'Some known good replays could not be prepared, so nothing was refreshed'
+                f'{len(wanted_keys) - len(original_keys)} known good replays could not be prepared (see the warnings above)'
             )
             sys.exit(1)
     else:
@@ -662,13 +674,15 @@ def run_replays():
 
     # Baselines are recorded with the plain interpreter, so a JIT or optimizer bug can't
     # end up in them.
-    use_jit = args.jit if args.jit is not None else mode == 'assert'
+    use_jit = args.jit if args.jit is not None else mode != 'update'
     use_optimize_zasm = (
-        args.optimize_zasm if args.optimize_zasm is not None else mode == 'assert'
+        args.optimize_zasm if args.optimize_zasm is not None else mode != 'update'
     )
     build_args = ['--build_folder', args.build_folder] if args.build_folder else []
 
     run_args = [f'--{mode}', *build_args]
+    if args.ci:
+        run_args += ['--ci', args.ci, '--retries=1', '--prune_test_results']
     if not use_jit:
         run_args.append('--no-jit')
     if not use_optimize_zasm:
@@ -722,8 +736,8 @@ def run_replays():
                 [p for p in retry_paths if retry_outcomes.get(p)],
             )
 
-    # Only replays that ran count: a shard runs a subset of the paths.
-    failing_paths = [p for p in updated_paths if p in outcomes and not outcomes[p]]
+    # A replay that did not run at all is a failure too.
+    failing_paths = [p for p in updated_paths if not outcomes.get(p)]
     print_failing_replays(
         'These replays failed (to debug, use `--debug replay/path.zplay`):',
         failing_paths,
@@ -955,52 +969,6 @@ def get_shard(keys: list[str], known_good: dict, shard: str) -> list[str]:
         shards[i] += keys_by_qst[qst]
         loads[i] += costs[qst]
     return shards[index - 1]
-
-
-def run_ci():
-    known_good = get_known_good_replays()
-    keys = list(known_good)
-    if args.only:
-        unknown = [k for k in args.only if k not in known_good]
-        if unknown:
-            print(f'Not known good replays: {", ".join(unknown)}')
-            sys.exit(1)
-        keys = args.only
-    # Shard first, so each shard downloads only what it runs.
-    if args.shard:
-        keys = get_shard(keys, known_good, args.shard)
-    wanted_keys = keys
-    keys = prepare_known_good_replays(keys)
-    # A known good replay whose quest went missing from the database would
-    # otherwise drop out of CI without anyone noticing.
-    if len(keys) < len(wanted_keys):
-        print(
-            f'{len(wanted_keys) - len(keys)} known good replays could not be prepared (see the warnings above)'
-        )
-        sys.exit(1)
-    paths = [get_replay_path(get_updated_key(key)) for key in keys]
-    if not paths:
-        print('No replays to run')
-        sys.exit(1)
-
-    mode = '--replay' if args.replay else '--assert'
-    run_args = [mode, '--ci', args.ci, '--retries=1', '--prune_test_results']
-    if args.build_folder:
-        run_args += ['--build_folder', args.build_folder]
-    if args.extra_args:
-        run_args.append(f'--extra_args={args.extra_args}')
-    test_results = run_replays_process([*run_args, *paths])
-
-    # Here a replay that did not run at all is a failure too.
-    outcomes = get_run_outcomes(test_results)
-    failing_paths = [p for p in paths if not outcomes.get(p)]
-    print_failing_replays(
-        'These replays failed (to debug, use `--debug replay/path.zplay`):',
-        failing_paths,
-    )
-    if failing_paths:
-        sys.exit(1)
-    print('All replays passed')
 
 
 def print_failing_replays(header: str, paths: list[Path]):
@@ -1316,9 +1284,7 @@ def debug_replay(replay_path: Path):
 
 if args.coverage:
     make_coverage_csv()
-elif args.ci:
-    run_ci()
-elif args.update or args.assertmode:
+elif args.update or args.assertmode or args.ci:
     run_replays()
 elif args.debug:
     debug_replay(Path(args.debug))
