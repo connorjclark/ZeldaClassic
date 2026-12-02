@@ -356,17 +356,8 @@ jobs:
           --run-id ${{ github.run_id }}
           --shard ${{ matrix.shard_index }}/6
 
-      # What failed and what it was compared against, for the pull request
-      # comment (the Replay uploads report job of ci.yml).
-      - name: Upload summary
-        uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: replay-uploads-summary-${{ matrix.shard_index }}-of-6
-          path: ${{ github.workspace }}/.tmp/replay_uploads_summary
-          if-no-files-found: ignore
-
-      # This shard's results and, when the compare step ran, the baseline build's.
+      # This shard's results and, when the compare step ran, the baseline build's
+      # and a summary of what failed for the report.
       - name: Archive test results
         if: failure()
         shell: bash
@@ -375,6 +366,7 @@ jobs:
           dirs=""
           [[ -d replay_uploads_test_results ]] && dirs="$dirs replay_uploads_test_results"
           [[ -d replay_uploads_baseline/test_results ]] && dirs="$dirs replay_uploads_baseline/test_results"
+          [[ -d replay_uploads_summary ]] && dirs="$dirs replay_uploads_summary"
           if [[ -n "$dirs" ]] ; then
             bash ../.github/workflows/run_python.sh -m tarfile -c replay_uploads_test_results.tar $dirs
           fi

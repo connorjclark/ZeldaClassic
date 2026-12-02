@@ -1516,16 +1516,13 @@ def report_replay_uploads(ctx: CiContext, args):
         extract_tars(artifacts_dir)
     summaries = [
         json.loads(p.read_text('utf-8'))
-        for p in sorted(artifacts_dir.glob('replay-uploads-summary-*/*.json'))
+        for p in sorted(
+            artifacts_dir.glob('replay-uploads-*/**/replay_uploads_summary/*.json')
+        )
     ]
-    failing = [entry for s in summaries for entry in s['failing']]
-    if not failing:
-        # A shard that failed before it could write its summary (its results
-        # are still there, without the quest titles).
-        for results_path in artifacts_dir.glob('replay-uploads-*/**/test_results.json'):
-            if 'replay_uploads_baseline' not in results_path.parts:
-                failing += _summarize_failing_uploaded_replays(results_path)
-    failing.sort(key=lambda f: f['key'])
+    failing = sorted(
+        (entry for s in summaries for entry in s['failing']), key=lambda f: f['key']
+    )
     report_url = report_dir = report_note = None
     if failing:
         report_url, report_dir, report_note = _build_uploads_compare_report(
