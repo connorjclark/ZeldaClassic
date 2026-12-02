@@ -1059,29 +1059,23 @@ def _is_replay_uploads_shard(job: dict) -> bool:
 def _find_baseline_run_for_replay_uploads(
     gh, repo_str, branch, workflow_file, artifact_name, before: str
 ):
-    # Newest first.
-    runs = gh.paginate(
-        f'repos/{repo_str}/actions/workflows/{workflow_file}/runs',
-        list_item='workflow_runs',
-        branch=branch,
-        status='completed',
-    )
-    for i, run in enumerate(runs):
-        if i >= 40:
-            break
+    sys.path.append(str(root_dir / 'tests'))
+    from run_test_workflow import find_workflow_run
 
+    # The run's build artifact, if the run can be the baseline.
+    def accept(run: dict):
         # Only runs that had finished when this one began (`before`, a
         # timestamp as the API gives them, which compare as text). Otherwise
         # the shards of one run, which start minutes apart, could each pick a
         # different baseline as newer runs of the branch finish.
         if run['updated_at'] > before:
-            continue
+            return None
 
         # A pull request from a fork whose branch has this branch's name is
         # listed here too. Its uploaded replay jobs pass without running a
         # replay (a fork has no key), and its build is not ours to run.
         if (run.get('head_repository') or {}).get('full_name') != repo_str:
-            continue
+            return None
 
         # The platforms that don't run the uploaded replays still list the job,
         # skipped.
@@ -1091,9 +1085,9 @@ def _find_baseline_run_for_replay_uploads(
             if _is_replay_uploads_shard(job) and job['conclusion'] != 'skipped'
         ]
         if not uploads_jobs or any(job['conclusion'] != 'success' for job in uploads_jobs):
-            continue
+            return None
 
-        artifact = next(
+        return next(
             (
                 a
                 for a in _get_run_artifacts(gh, run)
@@ -1101,10 +1095,10 @@ def _find_baseline_run_for_replay_uploads(
             ),
             None,
         )
-        if artifact:
-            return run, artifact
 
-    return None, None
+    return find_workflow_run(
+        gh, repo_str, workflow_file, branch, accept, limit=40, status='completed'
+    )
 
 
 @command(
