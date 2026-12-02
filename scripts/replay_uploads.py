@@ -70,10 +70,8 @@
 # are kept apart from the uploads so that the keys CI holds cannot reach the original
 # replays, which still have their raw key events. This is the uploaded
 # replays' equivalent of the test suite's checked-in .zplay files: the json is the
-# pointer, the bucket is the store. Each also records how long it took to assert
-# (`duration`, in milliseconds), which CI balances its shards by. A local copy that
-# differs from its pin is left alone (it may be a local --update), unless
-# --use_pinned_baselines restores it.
+# pointer, the bucket is the store. A local copy that differs from its pin is left
+# alone (it may be a local --update), unless --use_pinned_baselines restores it.
 #
 # The exit code is non-zero when a replay fails in --assert mode, or in --update mode
 # when only the known good replays were run (they should all update).
@@ -770,7 +768,6 @@ def run_replays():
 # Asserts the given (freshly updated) replays with the JIT and ZASM optimizer
 # enabled, and returns the ones that pass. Only those can be trusted as known good.
 def assert_with_jit(updated_ok_paths: list[Path], build_args: list[str]) -> set[Path]:
-    global jit_durations
     jit_passed = set()
     # Flags that change what the game does must apply to the check as well as
     # to the recording.
@@ -783,7 +780,6 @@ def assert_with_jit(updated_ok_paths: list[Path], build_args: list[str]) -> set[
             args.test_results_folder.with_name(f'{args.test_results_folder.name}_jit'),
         )
         jit_passed = get_passed_paths(jit_test_results)
-        jit_durations.update(get_run_durations(jit_test_results))
     jit_failing_paths = [p for p in updated_ok_paths if p not in jit_passed]
 
     # Assert those again without the JIT and optimizer, to tell apart JIT or
@@ -830,21 +826,11 @@ def write_known_good(
 
     # A refresh of some replays (--only) leaves the others' pins as they are;
     # --update_known_good rebuilds the list from what ran.
-    previous_known_good = get_known_good_replays()
-    known_good = dict(previous_known_good) if args.refresh_known_good else {}
+    known_good = get_known_good_replays() if args.refresh_known_good else {}
     for index, path in enumerate(updated_paths):
         if path in shas:
             key = original_keys[index]
-            pin = {**read_updated_replay_pin(path), 'baseline': shas[path]}
-            # How long the replay takes to assert, which is what the CI shards
-            # are balanced by (see get_shard). Kept as it was for a baseline
-            # that did not change, so that a refresh only touches what moved.
-            previous = previous_known_good.get(key, {})
-            if previous.get('baseline') == pin['baseline'] and 'duration' in previous:
-                pin['duration'] = previous['duration']
-            elif jit_durations.get(path):
-                pin['duration'] = jit_durations[path]
-            known_good[key] = pin
+            known_good[key] = {**read_updated_replay_pin(path), 'baseline': shas[path]}
     known_good = dict(sorted(known_good.items()))
     args.known_good_file.write_text(json.dumps(known_good, indent=2))
     print(f'Wrote {len(known_good)} known good replays to {args.known_good_file}')
@@ -858,21 +844,6 @@ def get_run_outcomes(test_results: ReplayTestResults) -> dict[Path, bool]:
         for run in runs:
             success_by_path[Path(run.path).resolve()] = run.success
     return success_by_path
-
-
-# How long each replay that ran took, in milliseconds, by path.
-def get_run_durations(test_results: ReplayTestResults) -> dict[Path, int]:
-    durations = {}
-    for runs in test_results.runs:
-        for run in runs:
-            if run.duration:
-                durations[Path(run.path).resolve()] = round(run.duration)
-    return durations
-
-
-# From the pass that asserts freshly updated replays with the JIT and optimizer,
-# which is how CI runs them.
-jit_durations = {}
 
 
 def get_passed_paths(test_results: ReplayTestResults) -> set[Path]:
@@ -937,30 +908,20 @@ def prepare_known_good_replays(wanted_keys: list[str]) -> list[str]:
 # but of whole quests: a quest's replays stay together, so that only one shard
 # has to download its qst.
 #
-# A replay's cost is how long it took to assert when its baseline was recorded
-# (`duration` in the known good file, in milliseconds). Frame counts are a poor
-# stand-in: some quests run twenty times slower per frame than others.
+# A replay's cost is its frame count. Quests differ a lot in how fast a frame
+# runs, but balancing by measured time came out no better: the slowest shard
+# is the one holding the longest replay either way.
 def get_shard(keys: list[str], known_good: dict, shard: str) -> list[str]:
     index, count = (int(s) for s in shard.split('/'))
     if index > count or index <= 0 or count <= 0:
         raise ValueError('invalid --shard')
 
-    # For a replay with no recorded duration: the typical time per frame.
-    rates = sorted(
-        pin['duration'] / pin['frames']
-        for pin in known_good.values()
-        if pin.get('duration') and pin['frames']
-    )
-    typical_rate = rates[len(rates) // 2] if rates else 1
-
-    def cost(key: str) -> float:
-        pin = known_good[key]
-        return pin.get('duration') or pin['frames'] * typical_rate
-
     keys_by_qst = {}
     for key in keys:
         keys_by_qst.setdefault(key.split('/')[0], []).append(key)
-    costs = {qst: sum(cost(k) for k in ks) for qst, ks in keys_by_qst.items()}
+    costs = {
+        qst: sum(known_good[k]['frames'] for k in ks) for qst, ks in keys_by_qst.items()
+    }
 
     shards = [[] for _ in range(count)]
     loads = [0] * count
