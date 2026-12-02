@@ -1115,23 +1115,6 @@ def _find_baseline_run_for_replay_uploads(
 @argument("--run-id", required=True, help="Current GitHub Run ID")
 @argument("--shard", default="", help="Names this shard's summary (ex: 2/6)")
 @argument("--test-results", default=str(tmp_dir / "replay_uploads_test_results"))
-@argument(
-    "--baseline-build-folder",
-    help="Compare against this local build instead of a CI build artifact",
-)
-@argument(
-    "--report-dir",
-    help="Also build the compare report of this job's replays here (CI leaves that to report-replay-uploads, which has every shard's)",
-)
-@argument(
-    "--baseline-branch",
-    help="Take the baseline build from this branch's CI runs (default: the failing run's base branch)",
-)
-@argument(
-    "--baseline-workflow",
-    default="ci.yml",
-    help="The workflow whose runs supply the baseline build",
-)
 def compare_replay_uploads(ctx: CiContext, args):
     """Unlike the test suite's compare workflow, which has to dispatch a
     baseline run on the baseline commit, this runs in the failing job itself:
@@ -1196,54 +1179,47 @@ def compare_replay_uploads(ctx: CiContext, args):
         shutil.rmtree(baseline_dir)
     baseline_dir.mkdir(parents=True)
 
-    if args.baseline_build_folder:
-        baseline_bin = Path(args.baseline_build_folder).absolute()
-        baseline_run_id = 'local'
-        baseline_label = 'local baseline'
-    else:
-        gh = _github_from_env()
+    gh = _github_from_env()
 
-        branch = args.baseline_branch or find_baseline_branch_for_run(
-            gh, ctx.repo, int(args.run_id)
+    branch = find_baseline_branch_for_run(gh, ctx.repo, int(args.run_id))
+    artifact_name = f'build-{args.runs_on}-{ctx.arch}-{ctx.compiler}-{ctx.config}'
+    logger.info(f"Looking for a baseline build on {branch}: {artifact_name}")
+    this_run = gh.get(f'repos/{ctx.repo}/actions/runs/{int(args.run_id)}')
+    run, artifact = _find_baseline_run_for_replay_uploads(
+        gh,
+        ctx.repo,
+        branch,
+        'ci.yml',
+        artifact_name,
+        before=this_run['created_at'],
+    )
+    if not run:
+        logger.warning(
+            f"No recent CI run on {branch} passed the uploaded replays and still has {artifact_name}, so there is nothing to compare against."
         )
-        artifact_name = f'build-{args.runs_on}-{ctx.arch}-{ctx.compiler}-{ctx.config}'
-        logger.info(f"Looking for a baseline build on {branch}: {artifact_name}")
-        this_run = gh.get(f'repos/{ctx.repo}/actions/runs/{int(args.run_id)}')
-        run, artifact = _find_baseline_run_for_replay_uploads(
-            gh,
-            ctx.repo,
-            branch,
-            args.baseline_workflow,
-            artifact_name,
-            before=this_run['created_at'],
+        summary['note'] = (
+            f'No compare report: no recent run on {branch} passed the uploaded replays and still has its build.'
         )
-        if not run:
-            logger.warning(
-                f"No recent {args.baseline_workflow} run on {branch} passed the uploaded replays and still has {artifact_name}, so there is nothing to compare against."
-            )
-            summary['note'] = (
-                f'No compare report: no recent run on {branch} passed the uploaded replays and still has its build.'
-            )
-            write_summary()
-            return
+        write_summary()
+        return
 
-        baseline_run_id = run['id']
-        baseline_label = f"{branch} {run['head_sha'][:10]} (baseline)"
-        logger.info(f"Baseline: run {run['id']}, {run['head_sha']}")
+    baseline_run_id = run['id']
+    baseline_label = f"{branch} {run['head_sha'][:10]} (baseline)"
+    logger.info(f"Baseline: run {run['id']}, {run['head_sha']}")
 
-        artifact_dir = baseline_dir / 'artifact'
-        logger.info(f"Downloading {artifact['name']}...")
-        _download_artifact(gh, ctx.repo, artifact, artifact_dir)
-        package = next(p for p in artifact_dir.iterdir() if p.name != 'build.tar.gz')
+    artifact_dir = baseline_dir / 'artifact'
+    logger.info(f"Downloading {artifact['name']}...")
+    _download_artifact(gh, ctx.repo, artifact, artifact_dir)
+    package = next(p for p in artifact_dir.iterdir() if p.name != 'build.tar.gz')
 
-        baseline_ctx = dataclasses.replace(
-            ctx, build_folder_base=baseline_dir / 'zc-extracted'
-        )
-        extract_package(
-            baseline_ctx,
-            argparse.Namespace(package=str(package), artifact_name=str(artifact_dir)),
-        )
-        baseline_bin = baseline_ctx.get_binary_dir()
+    baseline_ctx = dataclasses.replace(
+        ctx, build_folder_base=baseline_dir / 'zc-extracted'
+    )
+    extract_package(
+        baseline_ctx,
+        argparse.Namespace(package=str(package), artifact_name=str(artifact_dir)),
+    )
+    baseline_bin = baseline_ctx.get_binary_dir()
 
     baseline_results = baseline_dir / 'test_results'
     cmd = [
@@ -1282,24 +1258,6 @@ def compare_replay_uploads(ctx: CiContext, args):
     summary['baseline'] = baseline_label
     write_summary()
     logger.info(f"Baseline results for the compare report: {baseline_results} ({baseline_label})")
-
-    if args.report_dir:
-        report_dir = Path(args.report_dir).absolute()
-        if report_dir.exists():
-            shutil.rmtree(report_dir)
-        report_dir.mkdir(parents=True)
-        run_python_cmd(
-            [
-                'tests/compare_replays.py',
-                '--local',
-                baseline_results,
-                '--local',
-                results_dir,
-                '--dest',
-                report_dir,
-            ]
-        )
-        logger.info(f"Compare report: {report_dir}")
 
 
 # The known good json's key for a local copy of an uploaded replay
