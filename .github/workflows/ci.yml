@@ -127,7 +127,9 @@ jobs:
       extra-args: ${{ matrix.extra-args }} --prune_test_results
       num-shards: ${{ matrix.num-shards }}
       from-ci-workflow: true
-      replay-uploads: ${{ (matrix.replay-uploads && needs.check-changes.outputs.replay-uploads == 'true') || false }}
+      # Not for a pull request from a fork: it has no key for the baselines, so
+      # the jobs would start, fetch the build and do nothing.
+      replay-uploads: ${{ (matrix.replay-uploads && needs.check-changes.outputs.replay-uploads == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) || false }}
     secrets:
       GH_PAT_ZSCRIPT_DATABASE: ${{ secrets.GH_PAT_ZSCRIPT_DATABASE }}
       ZC_REPLAYS_READ_ACCESS_KEY_ID: ${{ secrets.ZC_REPLAYS_READ_ACCESS_KEY_ID }}
