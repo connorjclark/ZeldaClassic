@@ -90,6 +90,7 @@ jobs:
       # cannot pass. Its snapshot tests capture stdout, and the asserting Allegro
       # in this build writes its debug trace there.
       replay-uploads: true
+      replay-uploads-playback: true
     secrets:
       ZC_REPLAYS_READ_ACCESS_KEY_ID: ${{ secrets.ZC_REPLAYS_READ_ACCESS_KEY_ID }}
       ZC_REPLAYS_READ_SECRET_ACCESS_KEY: ${{ secrets.ZC_REPLAYS_READ_SECRET_ACCESS_KEY }}
