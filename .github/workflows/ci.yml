@@ -63,6 +63,9 @@ jobs:
 
   test:
     needs: [warm-lfs-cache, check-changes]
+    # check-changes only decides about the uploaded replays: if it could not
+    # run, test everything rather than nothing.
+    if: ${{ !cancelled() && needs.warm-lfs-cache.result == 'success' }}
     strategy:
       matrix:
         # num-shards follows each platform's replay load (measured 2026-10). Each shard
@@ -129,7 +132,7 @@ jobs:
       from-ci-workflow: true
       # Not for a pull request from a fork: it has no key for the baselines, so
       # the jobs would start, fetch the build and do nothing.
-      replay-uploads: ${{ (matrix.replay-uploads && needs.check-changes.outputs.replay-uploads == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) || false }}
+      replay-uploads: ${{ (matrix.replay-uploads && needs.check-changes.outputs.replay-uploads != 'false' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) || false }}
     secrets:
       GH_PAT_ZSCRIPT_DATABASE: ${{ secrets.GH_PAT_ZSCRIPT_DATABASE }}
       ZC_REPLAYS_READ_ACCESS_KEY_ID: ${{ secrets.ZC_REPLAYS_READ_ACCESS_KEY_ID }}
