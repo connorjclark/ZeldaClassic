@@ -49,7 +49,7 @@ on:
         type: number
         default: 6
       # Also assert the known good uploaded replays (scripts/replay_uploads.py).
-      # Only one platform needs to, as their baselines are platform independent.
+      # Only Linux x64 does: that is the platform their baselines are recorded on.
       replay-uploads:
         type: boolean
         default: false
