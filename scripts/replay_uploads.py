@@ -204,11 +204,6 @@ parser.add_argument(
     help='Only with --ci: run only this part of the known good replays, ex: 2/4. Shards are balanced by frame count',
 )
 parser.add_argument(
-    '--max_duration',
-    type=int,
-    help='Passed on to run_replay_tests.py: stop each replay after this many (estimated) seconds',
-)
-parser.add_argument(
     '--extra_args',
     help='Passed on to run_replay_tests.py --extra_args: extra flags for zplayer (ex: "-replay-debug-corrupt-frame 300")',
 )
@@ -690,8 +685,6 @@ def run_replays():
         run_args.append('--no-optimize-zasm')
     if args.extra_args:
         run_args.append(f'--extra_args={args.extra_args}')
-    if args.max_duration:
-        run_args += ['--max_duration', str(args.max_duration)]
     # With no paths, run_replay_tests.py would run every replay in replays_dir instead.
     if not updated_paths:
         print('No replays to run')
@@ -963,13 +956,7 @@ def get_shard(keys: list[str], known_good: dict, shard: str) -> list[str]:
 
     def cost(key: str) -> float:
         pin = known_good[key]
-        frames = pin['frames']
-        duration = pin.get('duration') or frames * typical_rate
-        if args.max_duration and frames:
-            # run_replay_tests.py stops a replay at its estimated fps (1500 for
-            # any quest it does not know) times the max duration.
-            duration *= min(frames, 1500 * args.max_duration) / frames
-        return duration
+        return pin.get('duration') or pin['frames'] * typical_rate
 
     keys_by_qst = {}
     for key in keys:
@@ -1016,8 +1003,6 @@ def run_ci():
     run_args = [mode, '--ci', args.ci, '--retries=1', '--prune_test_results']
     if args.build_folder:
         run_args += ['--build_folder', args.build_folder]
-    if args.max_duration:
-        run_args += ['--max_duration', str(args.max_duration)]
     if args.extra_args:
         run_args.append(f'--extra_args={args.extra_args}')
     test_results = run_replays_process([*run_args, *paths])
