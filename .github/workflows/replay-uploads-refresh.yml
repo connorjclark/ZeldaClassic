@@ -119,7 +119,12 @@ jobs:
           ${{ inputs.run-id != '' && '--summary .tmp/replay_report/summary.json' || '' }}
           ${{ inputs.commit && ' ' || '--no-commit' }}
 
+      # Also when the step above failed: the new baselines are in the bucket
+      # before the json is committed, so if the push is refused (someone else
+      # pushed to the branch meanwhile, or it is protected) this is the only
+      # copy of the pins that point at them.
       - name: Upload known good replays json
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: replay-uploads-known-good
