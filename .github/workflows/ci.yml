@@ -193,6 +193,8 @@ jobs:
           name: replay-uploads-compare-report
           path: ${{ github.workspace }}/.tmp/replay_report/uploads_compare_report
           if-no-files-found: ignore
+          # Re-running this job uploads it again.
+          overwrite: true
 
       # What failed, for the refresh workflow.
       - name: Upload summary
@@ -201,6 +203,7 @@ jobs:
           name: replay-report
           path: ${{ github.workspace }}/.tmp/replay_report/summary.json
           if-no-files-found: ignore
+          overwrite: true
 
   web:
     needs: warm-lfs-cache
