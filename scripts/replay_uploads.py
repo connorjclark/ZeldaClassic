@@ -86,8 +86,9 @@
 #
 #   python tests/run_replay_tests.py $PWD/.tmp/replay_uploads/D2905F6A4976CBC02C3ACC92AD6CB12C/c4c21082-dc31-49e0-9f35-d18bfb87c841-updated-main.zplay --show
 #
-# CI asserts the known good replays on every run (the "Replay uploads" jobs in
-# .github/workflows/test.yml, Linux x64 only) with --ci, which downloads just the
+# CI asserts the known good replays (the "Replay uploads" jobs in
+# .github/workflows/test.yml, Linux x64 only; skipped for a change that touches
+# nothing they depend on) with --ci, which downloads just the
 # pinned baselines and qst files, and refreshes them on demand with
 # .github/workflows/replay-uploads-refresh.yml. CI has no ~/.aws profile; it
 # provides a key for the baselines bucket as AWS_ACCESS_KEY_ID /
