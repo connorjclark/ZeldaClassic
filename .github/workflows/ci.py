@@ -1046,16 +1046,16 @@ def compare_replays(ctx: CiContext, args):
 # -----------------------------------------------------------------------------
 
 
-# The uploaded-replay shards of a CI run (see test.yml). A run can serve as the
-# compare baseline for them only if they passed there: their baselines are
-# refreshed separately from the test suite's, so the run's overall conclusion
-# says nothing about them.
 # A shard of the uploaded replays, by its job name (which ends "Replay uploads
 # N/6"; their report job, "Replay uploads report", is not one).
 def _is_replay_uploads_shard(job: dict) -> bool:
     return re.search(r'Replay uploads \d+/\d+$', job['name']) is not None
 
 
+# The latest run of a branch that can be the compare baseline for the uploaded
+# replays, and its build artifact. They must have passed there: their baselines
+# are refreshed separately from the test suite's, so the run's overall
+# conclusion says nothing about them.
 def _find_baseline_run_for_replay_uploads(
     gh, repo_str, branch, workflow_file, artifact_name, before: str
 ):
