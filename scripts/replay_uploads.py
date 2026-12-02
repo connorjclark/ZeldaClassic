@@ -287,9 +287,8 @@ def prepare_and_get_replay_keys():
         if not copied_qst_path.exists():
             shutil.copyfile(qst_path, copied_qst_path)
 
-    known_good = get_known_good_replays() if args.only_known_good else {}
     for key in original_keys:
-        init_updated_replay(key, known_good.get(key))
+        init_updated_replay(key, None)
 
     return original_keys
 
@@ -524,7 +523,6 @@ def init_updated_replay(key: str, pin: dict | None):
     if updated_replay_path.exists():
         current_pin = read_updated_replay_pin(updated_replay_path)
         if current_pin == expected_pin:
-            check_pinned_baseline(pin, updated_replay_path)
             return
 
         if not args.update:
@@ -535,12 +533,6 @@ def init_updated_replay(key: str, pin: dict | None):
             return
 
         print(f'recreating: {rel_path} ({current_pin} -> {expected_pin})')
-    elif pin.get('baseline'):
-        # A fresh copy starts from the baseline everyone validated against,
-        # not from the original (which has no baseline to assert).
-        print(f'downloading baseline: {rel_path}')
-        download_baseline(pin['baseline'], updated_replay_path)
-        return
 
     meta, steps = read_replay(original_replay_path)
     if len(steps) < pin['length']:
@@ -644,7 +636,7 @@ def run_replays():
         if unknown:
             print(f'Not known good replays: {", ".join(unknown)}')
             sys.exit(1)
-    if known_good and all(pin.get('baseline') for pin in known_good.values()):
+    if args.only_known_good:
         # Only the pinned baselines and their qst files are needed (not the
         # originals, nor whole quest releases), which is what lets a refresh
         # run in CI.
@@ -663,8 +655,6 @@ def run_replays():
             'DFA6082440977B8C2C0BD323D17068C4/f064251f-0507-44ef-8cc3-42c0c71dd979.zplay'
         ]
         original_keys = [key for key in original_keys if key not in exclude_keys]
-        if args.only_known_good:
-            original_keys = [k for k in original_keys if k in known_good]
         if args.only:
             original_keys = [k for k in original_keys if k in args.only]
     updated_keys = [get_updated_key(key) for key in original_keys]
@@ -879,20 +869,14 @@ def get_passed_paths(test_results: ReplayTestResults) -> set[Path]:
 # or downloads the originals (there is nothing to assert in them), and takes
 # only the qst from the quest's release (not its music etc). Returns the keys
 # of the replays that are ready to run.
-def prepare_known_good_replays(wanted_keys: list[str] = None) -> list[str]:
+def prepare_known_good_replays(wanted_keys: list[str]) -> list[str]:
     known_good = get_known_good_replays()
-    if wanted_keys is None:
-        wanted_keys = list(known_good)
     qst_keys_by_hash = db.get_qst_keys_by_hash()
 
     keys = []
     unavailable_qst_hashes = set()
     for key in wanted_keys:
         pin = known_good[key]
-        if not pin.get('baseline'):
-            raise Exception(
-                f'{key} has no pinned baseline (run --refresh_known_good first)'
-            )
 
         qst_hash = key.split('/')[0]
         if qst_hash in unavailable_qst_hashes:
