@@ -122,11 +122,18 @@ def find_baseline(gh: GitHub, repo_str: str, branch: str = 'main'):
             return True
 
         jobs = gh.paginate(r['jobs_url'], list_item='jobs')
-        ignore_jobs = ['web', 'compare']
+
+        # The uploaded-replay jobs are advisory: their baselines are refreshed
+        # separately from the test suite's, so a failure there says nothing
+        # about whether this run's suite results can serve as a baseline (that
+        # covers their report job too). A skipped job failed nothing.
+        def is_ignored_job(name: str) -> bool:
+            return name in ('web', 'compare') or 'Replay uploads' in name
+
         if all(
-            job['conclusion'] == 'success'
+            job['conclusion'] in ('success', 'skipped')
             for job in jobs
-            if job['name'] not in ignore_jobs
+            if not is_ignored_job(job['name'])
         ):
             return True
 
