@@ -1077,6 +1077,12 @@ def _find_baseline_run_for_replay_uploads(
         if run['updated_at'] > before:
             continue
 
+        # A pull request from a fork whose branch has this branch's name is
+        # listed here too. Its uploaded replay jobs pass without running a
+        # replay (a fork has no key), and its build is not ours to run.
+        if (run.get('head_repository') or {}).get('full_name') != repo_str:
+            continue
+
         # The platforms that don't run the uploaded replays still list the job,
         # skipped.
         uploads_jobs = [
