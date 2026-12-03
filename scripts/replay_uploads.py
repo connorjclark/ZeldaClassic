@@ -88,7 +88,6 @@ import io
 import json
 import lzma
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -185,7 +184,7 @@ parser.add_argument(
 parser.add_argument(
     '--replay',
     action='store_true',
-    help='With --ci: only play the replays back, without asserting what they record. A replay then fails only if it crashes or does not finish',
+    help='Only play the replays back, without asserting what they record. A replay then fails only if it crashes or does not finish',
 )
 parser.add_argument(
     '--shard',
@@ -206,7 +205,6 @@ if args.refresh_known_good:
     args.update = True
     args.only_known_good = True
 if args.ci:
-    args.update = False
     args.only_known_good = True
 
 # The bucket players' replays are uploaded to.
@@ -588,7 +586,7 @@ def get_known_good_replays() -> dict[str, dict]:
 def run_replays():
     if args.update:
         mode = 'update'
-    elif args.ci and args.replay:
+    elif args.replay:
         mode = 'replay'
     else:
         mode = 'assert'
@@ -1213,7 +1211,7 @@ def debug_replay(replay_path: Path):
 
 if args.coverage:
     make_coverage_csv()
-elif args.update or args.assertmode or args.ci:
+elif args.update or args.assertmode or args.replay or args.ci:
     run_replays()
 elif args.debug:
     debug_replay(Path(args.debug))
