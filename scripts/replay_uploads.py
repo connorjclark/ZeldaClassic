@@ -221,14 +221,7 @@ def connect_bucket():
     global bucket
 
     bucket_name = 'zc-replays'
-    profile_name = 'zc-replays'
-    if profile_name in boto3.session.Session().available_profiles:
-        boto3.setup_default_session(profile_name=profile_name)
-    elif not os.environ.get('AWS_ACCESS_KEY_ID'):
-        # CI provides the key through the environment instead of a profile.
-        raise Exception(
-            f'no [{profile_name}] profile in ~/.aws/credentials (see the top of this script), and no AWS_ACCESS_KEY_ID in the environment'
-        )
+    boto3.setup_default_session(profile_name='zc-replays')
     s3 = boto3.resource(
         's3',
         region_name='nyc3',
