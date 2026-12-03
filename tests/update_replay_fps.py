@@ -27,7 +27,7 @@ import tarfile
 
 from pathlib import Path
 
-from replays import measured_fps_path, replays_dir
+from replays import load_measured_fps, measured_fps_path, replays_dir
 
 # A replay this short says little about its speed, and its estimate comes to
 # about nothing whatever speed it is given.
@@ -58,12 +58,11 @@ def find_test_results(path: Path) -> list[dict]:
 def measure_fps(test_results: list[dict]) -> dict[str, int]:
     fps_by_name = {}
     for test_result in test_results:
-        # Later attempts are retries of what failed.
         for runs in test_result['runs']:
             for run in runs:
-                if not run['success'] or not run['frame'] or not run['duration']:
+                if not run['success'] or not run['frame']:
                     continue
-                if run['duration'] < MIN_DURATION_MS:
+                if (run['duration'] or 0) < MIN_DURATION_MS:
                     continue
                 fps = round(run['frame'] * 1000 / run['duration'])
                 if fps > 0:
@@ -81,11 +80,6 @@ def main():
         nargs='+',
         help='test_results.json files, or folders to search for them (and for the tar files of them that CI uploads)',
     )
-    parser.add_argument(
-        '--measured_on',
-        default='ubuntu-22.04 x64 (CI)',
-        help='What the results are from, for the record',
-    )
     args = parser.parse_args()
 
     test_results = []
@@ -96,9 +90,7 @@ def main():
 
     measured = measure_fps(test_results)
 
-    fps_by_name = {}
-    if measured_fps_path.exists():
-        fps_by_name = json.loads(measured_fps_path.read_text('utf-8'))['fps']
+    fps_by_name = dict(load_measured_fps()[0])
     num_before = len(fps_by_name)
     fps_by_name.update(measured)
     # Drop replays that are gone.
@@ -108,7 +100,7 @@ def main():
         if (replays_dir / name).exists()
     }
 
-    data = {'measured_on': args.measured_on, 'fps': fps_by_name}
+    data = {'fps': fps_by_name}
     measured_fps_path.write_text(json.dumps(data, indent=2) + '\n', 'utf-8')
     print(
         f'{measured_fps_path.name}: measured {len(measured)} replays, '

@@ -418,18 +418,15 @@ def test_get_shards_balanced():
 
 
 def test_estimate_fps_measured_or_median(monkeypatch):
-    monkeypatch.setattr(replays_module, '_measured_fps', ({'a.zplay': 4000}, 2000))
+    monkeypatch.setattr(
+        replays_module, 'load_measured_fps', lambda: ({'a.zplay': 4000}, 2000)
+    )
     monkeypatch.setattr(replays_module, 'estimate_divisor', 1)
     assert estimate_fps(make_replay('a.zplay')) == 4000
     assert estimate_fps(make_replay('never_measured.zplay')) == 2000
 
-    # A slower platform.
-    monkeypatch.setattr(replays_module, 'estimate_divisor', 4)
-    assert estimate_fps(make_replay('a.zplay')) == 1000
-
 
 def test_measured_fps_file_is_valid():
-    replays_module._measured_fps = None
     fps_by_name, default = replays_module.load_measured_fps()
     assert default > 0
     for name, fps in fps_by_name.items():

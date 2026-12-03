@@ -1,4 +1,5 @@
 import dataclasses
+import functools
 import heapq
 import json
 import logging
@@ -6,6 +7,7 @@ import os
 import platform
 import random
 import shutil
+import statistics
 import subprocess
 import sys
 import threading
@@ -266,24 +268,15 @@ def get_arg_for_replay(replay_file, grouped_arg, is_int=False):
 
 
 measured_fps_path = script_dir / 'replay_fps.json'
-# What a replay with no measured speed is taken to run at.
-DEFAULT_FPS = 1500
-_measured_fps: Optional[tuple[dict[str, int], int]] = None
 
 
 # The speed each replay ran at in CI, by replay name, and the median of them.
 # A snapshot written by tests/update_replay_fps.py: it is not kept current, and
 # does not need to be.
+@functools.cache
 def load_measured_fps() -> tuple[dict[str, int], int]:
-    global _measured_fps
-    if _measured_fps is None:
-        fps_by_name = {}
-        if measured_fps_path.exists():
-            fps_by_name = json.loads(measured_fps_path.read_text('utf-8'))['fps']
-        values = sorted(fps_by_name.values())
-        default = values[len(values) // 2] if values else DEFAULT_FPS
-        _measured_fps = (fps_by_name, default)
-    return _measured_fps
+    fps_by_name = json.loads(measured_fps_path.read_text('utf-8'))['fps']
+    return fps_by_name, statistics.median_high(fps_by_name.values())
 
 
 # Shards are balanced by this, and --max_duration turns into a frame count by
