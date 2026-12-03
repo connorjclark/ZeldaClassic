@@ -198,6 +198,11 @@ class TestReplayReport(unittest.TestCase):
             self.ci._table_cell('CHECK failed at x.cpp:1 f: a || b'),
             'CHECK failed at x.cpp:1 f: a \\|\\| b',
         )
+        # A title can come from a job that ran a fork's code.
+        self.assertEqual(
+            self.ci._table_cell('[x](http://e) @all\n<b>'),
+            '\\[x\\]\\(http://e\\) &#64;all &lt;b\\>',
+        )
 
 
 if __name__ == '__main__':

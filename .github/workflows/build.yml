@@ -18,8 +18,7 @@ on:
         type: boolean
         default: true
       # The commit to build (default: the one the workflow runs on). For a
-      # workflow triggered by pull_request_target, which would otherwise build
-      # the base branch.
+      # fork's pull request, whose workflows are run on the base branch.
       ref:
         type: string
         default: ''
