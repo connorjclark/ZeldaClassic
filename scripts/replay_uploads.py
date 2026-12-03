@@ -539,26 +539,6 @@ def init_updated_replay(key: str, pin: dict | None):
     updated_replay_path.write_text('\n'.join(new_lines), 'utf-8')
 
 
-# The local copy matches its pin, but may not be the pinned baseline (ex: a local
-# --update changed it). Leave it alone unless asked to restore the pinned one.
-def check_pinned_baseline(pin: dict, updated_replay_path: Path):
-    sha = pin.get('baseline')
-    if not sha or baseline_sha(updated_replay_path) == sha:
-        return
-    # About to be re-recorded anyway.
-    if args.update:
-        return
-
-    rel_path = updated_replay_path.relative_to(replays_dir)
-    if args.use_pinned_baselines:
-        print(f'restoring baseline: {rel_path}')
-        download_baseline(sha, updated_replay_path)
-    elif args.assertmode:
-        print(
-            f'warning: {rel_path} is not the pinned baseline (run with --use_pinned_baselines to restore it)'
-        )
-
-
 def run_replays_process(run_args: list, test_results_folder: Path = None):
     if test_results_folder is None:
         test_results_folder = args.test_results_folder
@@ -864,18 +844,27 @@ def prepare_known_good_replays(wanted_keys: list[str]) -> list[str]:
 
         updated_path = get_replay_path(get_updated_key(key))
         if not updated_path.exists():
-            print(f'downloading baseline: {key}')
-            download_baseline(pin['baseline'], updated_path)
+            download = True
+        elif baseline_sha(updated_path) == pin['baseline']:
+            download = False
         elif args.ci or args.refresh_known_good:
             # Both must start from exactly the pinned baseline, whatever a local
             # --update left here.
-            if baseline_sha(updated_path) != pin['baseline']:
-                print(f'downloading baseline: {key}')
-                download_baseline(pin['baseline'], updated_path)
+            download = True
+        elif args.update:
+            # About to be re-recorded anyway.
+            download = False
         else:
             # A local copy that differs is probably a local --update, kept for
             # the --assert that follows it (see the top of this file).
-            check_pinned_baseline(pin, updated_path)
+            download = args.use_pinned_baselines
+            if not download and args.assertmode:
+                print(
+                    f'warning: {key} is not the pinned baseline (run with --use_pinned_baselines to restore it)'
+                )
+        if download:
+            print(f'downloading baseline: {key}')
+            download_baseline(pin['baseline'], updated_path)
         keys.append(key)
 
     return keys
