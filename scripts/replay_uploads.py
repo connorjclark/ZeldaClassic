@@ -607,7 +607,7 @@ def run_replays():
         # Shard first, so each shard downloads only what it runs.
         if args.shard:
             wanted_keys = get_shard(wanted_keys, known_good, args.shard)
-        original_keys = prepare_known_good_replays(wanted_keys)
+        original_keys = prepare_known_good_replays(wanted_keys, known_good)
         # A known good replay whose quest went missing from the database would
         # otherwise drop out of CI, or of a refresh, without anyone noticing.
         if (args.ci or args.refresh_known_good) and len(original_keys) < len(
@@ -814,8 +814,7 @@ def get_passed_paths(test_results: ReplayTestResults) -> set[Path]:
 # or downloads the originals (there is nothing to assert in them), and takes
 # only the qst from the quest's release (not its music etc). Returns the keys
 # of the replays that are ready to run.
-def prepare_known_good_replays(wanted_keys: list[str]) -> list[str]:
-    known_good = get_known_good_replays()
+def prepare_known_good_replays(wanted_keys: list[str], known_good: dict) -> list[str]:
     qst_keys_by_hash = db.get_qst_keys_by_hash()
 
     keys = []
