@@ -61,7 +61,8 @@
 # json. New and re-uploaded replays are added, and failing ones dropped. A pin also
 # records how much of the replay was validated, so that everyone runs the same thing
 # after the player uploads a longer version; a replay whose newly uploaded part fails
-# falls back to its previous pin.
+# falls back to its previous pin. No more than the first million frames of a replay
+# are used (see max_frames).
 #
 #   python scripts/replay_uploads.py --update --update_known_good
 #
@@ -89,7 +90,6 @@ import hashlib
 import io
 import json
 import lzma
-import math
 import os
 import shutil
 import subprocess
@@ -194,11 +194,6 @@ parser.add_argument(
     help='Run only this part of the known good replays, ex: 2/4. Shards hold whole quests and are balanced by frame count',
 )
 parser.add_argument(
-    '--max_frames',
-    type=int,
-    help='Stop each replay at this frame, which passes it if nothing failed before. Not for --update: a baseline is of the whole replay',
-)
-parser.add_argument(
     '--extra_args',
     help='Passed on to run_replay_tests.py --extra_args: extra flags for zplayer (ex: "-replay-debug-corrupt-frame 300")',
 )
@@ -214,8 +209,6 @@ if args.refresh_known_good:
     args.only_known_good = True
 if args.ci:
     args.only_known_good = True
-if args.max_frames is not None and args.update:
-    parser.error('--max_frames cannot be used when updating replays')
 
 # The bucket players' replays are uploaded to.
 bucket = None
@@ -339,6 +332,11 @@ def read_replay(path: Path) -> tuple[dict[str, str], list[str]]:
 # the idling. Playback ends at the last step, so the idle frames are never run.
 max_idle_tail_frames = 60 * 60 * 5
 
+# No more than this much of a replay is used (4.6 hours of play): a few of the
+# hundreds of uploaded replays are several times longer, and took half of the
+# time it takes to run all of them.
+max_frames = 1_000_000
+
 
 def get_step_frame(step: str) -> int:
     return int(step.split(' ', 2)[1])
@@ -385,6 +383,19 @@ def get_replay_pin(key: str) -> dict:
     last_frame = get_step_frame(steps[last_index])
     if pin['frames'] - last_frame > max_idle_tail_frames:
         pin = {'length': last_index + 1, 'frames': last_frame}
+
+    if pin['frames'] > max_frames:
+        # Cut it off at its last step within the limit that isn't a quit.
+        while last_index >= 0 and (
+            get_step_frame(steps[last_index]) > max_frames
+            or steps[last_index].startswith('Q')
+        ):
+            last_index -= 1
+        if last_index >= 0:
+            pin = {
+                'length': last_index + 1,
+                'frames': get_step_frame(steps[last_index]),
+            }
 
     return pin
 
@@ -655,8 +666,6 @@ def run_replays():
         run_args.append('--no-optimize-zasm')
     if args.extra_args:
         run_args.append(f'--extra_args={args.extra_args}')
-    if args.max_frames is not None:
-        run_args.append(f'--frame={args.max_frames}')
     # With no paths, run_replay_tests.py would run every replay in replays_dir instead.
     if not updated_paths:
         print('No replays to run')
@@ -885,10 +894,9 @@ def prepare_known_good_replays(wanted_keys: list[str], known_good: dict) -> list
 # but of whole quests: a quest's replays stay together, so that only one shard
 # has to download its qst.
 #
-# A replay's cost is its frame count, or --max_frames if it stops there. Quests
-# differ a lot in how fast a frame runs, but balancing by measured time came
-# out no better: the slowest shard is the one holding the longest replay either
-# way.
+# A replay's cost is its frame count. Quests differ a lot in how fast a frame
+# runs, but balancing by measured time came out no better: the slowest shard
+# is the one holding the longest replay either way.
 def get_shard(keys: list[str], known_good: dict, shard: str) -> list[str]:
     index, count = (int(s) for s in shard.split('/'))
     if index > count or index <= 0 or count <= 0:
@@ -897,10 +905,8 @@ def get_shard(keys: list[str], known_good: dict, shard: str) -> list[str]:
     keys_by_qst = {}
     for key in keys:
         keys_by_qst.setdefault(key.split('/')[0], []).append(key)
-    max_frames = args.max_frames if args.max_frames is not None else math.inf
     costs = {
-        qst: sum(min(known_good[k]['frames'], max_frames) for k in ks)
-        for qst, ks in keys_by_qst.items()
+        qst: sum(known_good[k]['frames'] for k in ks) for qst, ks in keys_by_qst.items()
     }
 
     shards = [[] for _ in range(count)]

@@ -328,9 +328,8 @@ jobs:
     needs: build
     if: inputs.replay-uploads
     strategy:
-      # 4 shards, of replays capped at a million frames each (see the run step).
-      # The weekly Asan run plays every replay to its end, several times
-      # slower, so it gets 6.
+      # 4 shards. The weekly Asan run plays them back several times slower, so
+      # it gets 6.
       matrix:
         shard_index: ${{ fromJSON(inputs.replay-uploads-playback && '[1,2,3,4,5,6]' || '[1,2,3,4]') }}
         num_shards: ${{ fromJSON(inputs.replay-uploads-playback && '[6]' || '[4]') }}
@@ -361,11 +360,10 @@ jobs:
           package-name: ${{ needs.build.outputs.package-name }}
           config: ${{ inputs.config }}
 
-      # A replay stops at a million frames (4.6 hours of play): a few of the
-      # hundreds are several times longer than that, and took half of the time
-      # of all of them.
+      # Every replay runs to its end, which is a million frames at most (see
+      # max_frames in the script).
       # With replay-uploads-playback (the weekly Asan run) they are played back
-      # without asserting, each to its end.
+      # without asserting.
       - name: Run known good uploaded replays
         if: ${{ env.HAS_ZC_REPLAYS_KEY == 'true' }}
         env:
@@ -377,7 +375,7 @@ jobs:
           --ci ${{ inputs.runs-on }}_${{ inputs.arch }}
           --shard ${{ matrix.shard_index }}/${{ matrix.num_shards }}
           --build_folder zc-extracted/bin
-          ${{ inputs.replay-uploads-playback && '--replay' || '--max_frames 1000000' }}
+          ${{ inputs.replay-uploads-playback && '--replay' || '' }}
 
       # Re-run the failing replays with the latest build of the base branch that
       # passed them, as the Replays job does. The results go out with the test
