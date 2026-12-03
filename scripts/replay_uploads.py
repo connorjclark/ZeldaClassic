@@ -1,96 +1,68 @@
-# Downloads all the replays uploaded via the replay upload service,
-# copies them to a new replay file that can be updated without modifying
-# the original, and enables running all of them via run_replay_tests.py.
+# Runs the replays that players uploaded via the replay upload service, as extra
+# validation on top of the test suite's own replays.
 #
-# This requires an auth key placed at `~/.aws/credentials`
-# (or `C:\Users\USERNAME\.aws\credentials`) under `[zc-replays]`.
-# Ask Connor to get a personal key. The known good baselines are in a bucket of
-# their own, with its own keys: `[zc-replay-baselines]` to read them, and
-# `[zc-replay-baselines-write]` to write them (--refresh_known_good /
-# --update_known_good), which reads as well.
+# The originals are never modified: each is copied to
+# `.tmp/replay_uploads/<qst hash>/<id>-updated-main.zplay`, and that copy is what gets
+# updated and asserted. The copies known to update and assert cleanly are the "known
+# good" replays (scripts/replay_uploads_known_good_replays.json), which CI asserts.
 #
-# Note this currently accepts any graphical changes, and will only report
-# an error if a replay fails to update due to behavioral changes (ex: rng
-# desync, not loading into a screen on the expected frame, etc).
+# Credentials go in `~/.aws/credentials` (ask Connor for a personal key), under
+# `[zc-replays]` for the originals, and `[zc-replay-baselines]` to read the known
+# good baselines or `[zc-replay-baselines-write]` to also upload them. infra/README.md
+# says why those are two buckets.
 #
-# To see a list of all uploaded replays grouped by qst, run:
+# List every uploaded replay, grouped by qst:
 #
 #   python scripts/replay_uploads.py
 #
-# To attempt to update the local copy of all replays using the current local build, run:
+# Check a change against the known good replays. This downloads their baselines and
+# asserts them with your build, graphics included:
+#
+#   python scripts/replay_uploads.py --assert --only_known_good
+#
+# The baselines are recorded on Linux x64, and a few replays draw slightly differently
+# elsewhere. To rule that out, first record your own on the commit before your change
+# (a local copy that differs from its pin is kept, until --use_pinned_baselines):
+#
+#   python scripts/replay_uploads.py --update --only_known_good
+#
+# Update the local copy of every uploaded replay, known good or not. Many fail, for
+# reasons nobody has looked into. --update accepts any graphical change, and fails
+# only on a change of behavior (ex: an rng desync):
 #
 #   python scripts/replay_uploads.py --update
 #
-# These replays can be used to validate changes - but only by exluding the
-# "known bad" replays which currently fail to update for some unknown reason.
-# For example:
+# Debug why a replay can't be updated, or watch one:
 #
-#   You have a change you want more validation for. Go to the commit just
-#   before, build, and run `python scripts/replay_uploads.py --update --only_known_good`.
-#   Then, with your new change, run
-#   `python scripts/replay_uploads.py --assert --only_known_good`. If
-#   anything fails, generate a compare report and investigate.
+#   python scripts/replay_uploads.py --debug <qst hash>/<id>.zplay
+#   python tests/run_replay_tests.py $PWD/.tmp/replay_uploads/<qst hash>/<id>-updated-main.zplay --show
 #
-# The known good replays (scripts/replay_uploads_known_good_replays.json) are pinned
-# to how much of each replay was validated, so everyone runs the same replays even
-# as players upload longer versions of them. There are two ways to change that list:
+# The known good list pins each replay to how much of it was validated (so everyone
+# runs the same thing after the player uploads a longer version) and to the sha256 of
+# the validated copy, which is in the baselines bucket as `<sha256>.zplay.xz`. To
+# re-record baselines after a change that intentionally alters gameplay or graphics,
+# use .github/workflows/replay-uploads-refresh.yml, which records on Linux x64 with
 #
-#   python scripts/replay_uploads.py --refresh_known_good
+#   python scripts/replay_uploads.py --refresh_known_good [--only <key> ...]
 #
-# re-records the baselines of the current known good replays (ex: after a change
-# that intentionally alters gameplay or graphics). Every one of them must still
-# pass, otherwise nothing is written - a replay that no longer passes is a bug to
-# investigate, not something to silently drop. Add `--only <key>` (repeatable) to
-# re-record just those and keep the other pins. CI does the same for the replays
-# that failed in a run, on request (see infra/README.md).
+# Every replay must still pass, otherwise nothing is written: one that no longer
+# passes is a bug to investigate, not something to drop silently. To rebuild the list
+# from scratch instead (new and re-uploaded replays come in, failing ones drop out,
+# and a replay whose newly uploaded part fails keeps its previous pin):
 #
 #   python scripts/replay_uploads.py --update --update_known_good
 #
-# rebuilds the list from scratch (picking up new and re-uploaded replays, and
-# dropping any that no longer pass). Some will fail to update, that is ok. A known
-# good replay whose newly uploaded part fails to update keeps its previous pin.
-# Commit the result either way.
+# Two things keep a baseline trustworthy. --update records with the JIT and ZASM
+# optimizer disabled, and a replay is known good only if it then also asserts with
+# both enabled; the ones that don't are listed as likely JIT/optimizer bugs or replay
+# bugs. And baselines never contain raw key events (keys not bound to a game button,
+# so whatever the player typed): they are removed before every --update, so a quest
+# that needs them is not known good.
 #
-# --update records with the JIT and ZASM optimizer disabled, so the baseline comes from
-# the plain interpreter. Both of the above then assert the updated replays with both
-# enabled, and only replays that pass that too are in the known good set. Replays
-# that update but fail that assert are asserted again without the JIT and optimizer,
-# and listed at the end as likely JIT/optimizer bugs (if they pass that) or replay
-# bugs (if they don't).
-#
-# The baselines never contain raw key events (keys not bound to a game button): they
-# are whatever the player typed while the game had focus, and the game rarely needs
-# them. They are removed when a copy is made from an original, and again before every
-# --update, so a quest that does need them fails to update and is not known good.
-#
-# Each known good replay also pins its baseline: the sha256 of the updated local copy
-# that was validated. The baselines themselves live in their own bucket
-# (zc-replay-baselines) as `<sha256>.zplay.xz`, where both of the above put them, so
-# anyone (and CI) can assert exactly the baselines a commit was validated with. They
-# are kept apart from the uploads so that the keys CI holds cannot reach the original
-# replays, which still have their raw key events. This is the uploaded
-# replays' equivalent of the test suite's checked-in .zplay files: the json is the
-# pointer, the bucket is the store. A local copy that differs from its pin is left
-# alone (it may be a local --update), unless --use_pinned_baselines restores it.
-#
-# The exit code is non-zero when a replay fails in --assert mode, or in --update mode
-# when only the known good replays were run (they should all update).
-#
-# To debug why a replay can't be updated, run:
-#
-#   python scripts/replay_uploads.py --debug 50C00A5197148F3D1587A16509DCC89F/0be80dd3-c719-4203-a314-fec7e9557a7f.zplay
-#
-# To view a specific replay, run:
-#
-#   python tests/run_replay_tests.py $PWD/.tmp/replay_uploads/D2905F6A4976CBC02C3ACC92AD6CB12C/c4c21082-dc31-49e0-9f35-d18bfb87c841-updated-main.zplay --show
-#
-# CI asserts the known good replays (the "Replay uploads" jobs in
-# .github/workflows/test.yml, Linux x64 only; skipped for a change that touches
-# nothing they depend on) with --ci, which downloads just the
-# pinned baselines and qst files, and refreshes them on demand with
-# .github/workflows/replay-uploads-refresh.yml. CI has no ~/.aws profile; it
-# provides a key for the baselines bucket as AWS_ACCESS_KEY_ID /
-# AWS_SECRET_ACCESS_KEY instead, and never touches the upload bucket.
+# CI (the "Replay uploads" jobs in .github/workflows/test.yml, Linux x64 only) runs
+# --ci, which downloads just the pinned baselines and their qst files. It has no
+# ~/.aws profile: it provides a key for the baselines bucket as AWS_ACCESS_KEY_ID /
+# AWS_SECRET_ACCESS_KEY, and cannot reach the originals.
 
 import argparse
 import csv
@@ -201,7 +173,7 @@ parser.add_argument(
 )
 parser.add_argument(
     '--shard',
-    help='Run only this part of the known good replays, ex: 2/6. Shards hold whole quests and are balanced by how long their replays take',
+    help='Run only this part of the known good replays, ex: 2/6. Shards hold whole quests and are balanced by frame count',
 )
 parser.add_argument(
     '--extra_args',
