@@ -1,5 +1,4 @@
 {
-  "measured_on": "ubuntu-22.04 x64 (CI)",
   "fps": {
     "classic_1st/classic_1st.zplay": 9720,
     "classic_1st/classic_1st_lvl1.zplay": 8945,
