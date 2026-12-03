@@ -296,6 +296,20 @@ class TestReplayReport(unittest.TestCase):
         self.assertIsNone(before({'body': failed}))
         self.assertIsNone(before(None))
 
+        # And once the refreshed commit passes.
+        before = self.ci._before_refresh_in_report_comment
+        sha = 'a' * 40
+        refreshed = (
+            f'{marker}\n## Uploaded replays: re-recorded 2 uploaded replay baselines\n\n'
+            f'Committed to `b` as {sha}, and CI is running on it.'
+        )
+        kept = '### Before: 2 failed on abc\n\ntable'
+        self.assertEqual(before({'body': f'{refreshed}\n\n{kept}'}, sha), kept)
+        self.assertIsNone(before({'body': f'{refreshed}\n\n{kept}'}, 'b' * 40))
+        self.assertIsNone(before({'body': refreshed}, sha))
+        self.assertIsNone(before({'body': failed}, sha))
+        self.assertIsNone(before(None, sha))
+
     def test_table_cell(self):
         self.assertEqual(
             self.ci._table_cell('CHECK failed at x.cpp:1 f: a || b'),

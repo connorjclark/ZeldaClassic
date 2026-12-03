@@ -324,6 +324,7 @@ REPLAY_REPORT_MARKER = '<!-- zc-replay-uploads-report -->'
 # In the report comment, between what failed and how to accept it.
 REPLAY_REPORT_ACCEPT_MARKER = '<!-- zc-replay-uploads-accept -->'
 REPLAY_REPORT_HEADING = '## Uploaded replays: '
+REPLAY_REPORT_BEFORE_HEADING = '### Before: '
 
 
 # Whether a pull request's branch is in another repository (which may be gone).
@@ -498,12 +499,14 @@ def report_replay_uploads(ctx: CiContext, args):
         if outcome == 'success' and pr:
             # Unless asked for, only an earlier failure's comment is worth
             # updating, and only when nothing was cancelled.
+            body = f'{REPLAY_REPORT_HEADING}all pass on {sha}'
+            before = _before_refresh_in_report_comment(
+                find_pr_comment(gh, pr, REPLAY_REPORT_MARKER), head_sha
+            )
+            if before:
+                body += f'\n\nIts baselines were re-recorded.\n\n{before}'
             upsert_pr_comment(
-                gh,
-                pr,
-                REPLAY_REPORT_MARKER,
-                f'{REPLAY_REPORT_HEADING}all pass on {sha}',
-                create=args.comment_on_success,
+                gh, pr, REPLAY_REPORT_MARKER, body, create=args.comment_on_success
             )
         return
 
@@ -690,6 +693,17 @@ def _failures_in_report_comment(comment):
     return body[len(start) :].split(REPLAY_REPORT_ACCEPT_MARKER)[0].strip()
 
 
+# The same, from the comment the refresh left when it committed `head_sha`:
+# what failed before it, heading included. None for any other comment.
+def _before_refresh_in_report_comment(comment, head_sha: str):
+    body = (comment or {}).get('body') or ''
+    start = f'{REPLAY_REPORT_MARKER}\n{REPLAY_REPORT_HEADING}re-recorded '
+    note, heading, before = body.partition(f'\n\n{REPLAY_REPORT_BEFORE_HEADING}')
+    if not note.startswith(start) or head_sha not in note or not before:
+        return None
+    return REPLAY_REPORT_BEFORE_HEADING + before
+
+
 @command(
     "apply-replay-uploads-refresh",
     help="Commit the pins that refresh-replay-uploads re-recorded to the branch, or for a fork's pull request, say how to",
@@ -742,7 +756,7 @@ def apply_replay_uploads_refresh(ctx: CiContext, args):
                 find_pr_comment(gh, pr, REPLAY_REPORT_MARKER)
             )
             if before:
-                body += f'\n\n### Before: {before}'
+                body += f'\n\n{REPLAY_REPORT_BEFORE_HEADING}{before}'
             upsert_pr_comment(gh, pr, REPLAY_REPORT_MARKER, body)
         except Exception as e:
             logger.warning(f"Could not update the pull request's comment: {e}")
