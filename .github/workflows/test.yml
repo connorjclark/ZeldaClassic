@@ -258,7 +258,7 @@ jobs:
 
   # The known good replays players uploaded (see scripts/replay_uploads.py). Their
   # baselines live in a bucket of their own, not the repo, so this needs its
-  # read key and is skipped without it (pull requests from forks). Their qst files
+  # read key and is skipped without it (a fork that has none). Their qst files
   # come from the public quest database. Refreshing the baselines after an
   # intended change is a separate workflow (replay-uploads-refresh.yml).
   replay-uploads:
