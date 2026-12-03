@@ -328,8 +328,8 @@ jobs:
     needs: build
     if: inputs.replay-uploads
     strategy:
-      # 4 shards. The weekly Asan run plays them back several times slower, so
-      # it gets 6.
+      # The weekly Asan run plays them back several times slower, so it gets
+      # more shards.
       matrix:
         shard_index: ${{ fromJSON(inputs.replay-uploads-playback && '[1,2,3,4,5,6]' || '[1,2,3,4]') }}
         num_shards: ${{ fromJSON(inputs.replay-uploads-playback && '[6]' || '[4]') }}
