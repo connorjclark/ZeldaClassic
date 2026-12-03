@@ -374,42 +374,37 @@ def strip_raw_key_steps_from_file(path: Path) -> int:
     return len(steps) - len(stripped)
 
 
+# The index of the last step up to `index` that isn't a quit, or -1.
+def last_play_step(steps: list[str], index: int) -> int:
+    while index >= 0 and steps[index].startswith('Q'):
+        index -= 1
+    return index
+
+
 def get_replay_pin(key: str) -> dict:
     """The length (number of steps) and frames of the local copy of an uploaded replay."""
     meta, steps = read_replay(get_replay_path(key))
     # The api server only accepts a replay whose length meta matches its steps.
     pin = {'length': int(meta['length']), 'frames': int(meta['frames'])}
 
-    # Find the last step that isn't a quit.
-    last_index = len(steps) - 1
-    while last_index >= 0 and steps[last_index].startswith('Q'):
-        last_index -= 1
+    last_index = last_play_step(steps, len(steps) - 1)
     if last_index < 0:
         return pin
 
-    last_frame = get_step_frame(steps[last_index])
-    if pin['frames'] - last_frame > max_idle_tail_frames:
-        pin = {'length': last_index + 1, 'frames': last_frame}
-
-    # The last step before the first long gap, or the limit.
-    cut_index = None
-    previous_frame = 0
-    for index in range(last_index + 1):
+    # End before the first long gap, or the limit.
+    end_index = last_index
+    for index in range(1, last_index + 1):
         frame = get_step_frame(steps[index])
-        if frame > max_frames or (
-            index > 0 and frame - previous_frame > max_idle_frames
-        ):
-            cut_index = index - 1
+        previous_frame = get_step_frame(steps[index - 1])
+        if frame > max_frames or frame - previous_frame > max_idle_frames:
+            end_index = last_play_step(steps, index - 1)
             break
-        previous_frame = frame
-    if cut_index is not None:
-        while cut_index >= 0 and steps[cut_index].startswith('Q'):
-            cut_index -= 1
-        if cut_index >= 0:
-            pin = {
-                'length': cut_index + 1,
-                'frames': get_step_frame(steps[cut_index]),
-            }
+    if end_index < 0:
+        end_index = last_index
+
+    end_frame = get_step_frame(steps[end_index])
+    if end_index < last_index or pin['frames'] - end_frame > max_idle_tail_frames:
+        pin = {'length': end_index + 1, 'frames': end_frame}
 
     return pin
 
