@@ -79,7 +79,9 @@
 # --ci, which downloads just the pinned baselines and their qst files. It has no
 # ~/.aws profile: it provides a key for the baselines bucket as AWS_ACCESS_KEY_ID /
 # AWS_SECRET_ACCESS_KEY. That key cannot reach the originals, which still have their
-# raw key events; that is why the baselines have their own bucket.
+# raw key events; that is why the baselines have their own bucket. A pull request
+# from a fork gets no key, so its uploaded replays run only when a maintainer adds
+# the `run-uploaded-replays` label (.github/workflows/replay-uploads-fork.yml).
 
 import argparse
 import csv

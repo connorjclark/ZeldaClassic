@@ -59,6 +59,16 @@ on:
       replay-uploads-playback:
         type: boolean
         default: false
+      # The commit to build and test (default: the one the workflow runs on),
+      # and whether to run nothing but the uploaded replays. Both are for a
+      # fork's pull request (replay-uploads-fork.yml), whose workflow runs on
+      # the base branch.
+      ref:
+        type: string
+        default: ''
+      only-replay-uploads:
+        type: boolean
+        default: false
     secrets:
       # Repository secrets are never exposed to pull_request runs from forks, so
       # these arrive empty there and the steps that need them are skipped.
@@ -88,6 +98,7 @@ jobs:
       - name: git clone
         uses: connorjclark/action-cached-lfs-checkout@f082d118c76ebb8e100c35719e76b86866146f9d
         with:
+          ref: ${{ inputs.ref }}
           enableCrossOsArchive: true
 
   build:
@@ -100,9 +111,13 @@ jobs:
       config: ${{ inputs.config }}
       debug-info: true
       test-runner: true
+      ref: ${{ inputs.ref }}
+      # A build of another commit must not become the branch's compiler cache.
+      cache: ${{ !inputs.ref }}
 
   test:
     needs: build
+    if: ${{ !inputs.only-replay-uploads }}
     strategy:
       matrix:
         num_shards: ${{ fromJSON(format('[{0}]', inputs.num-shards || 6)) }}
@@ -284,6 +299,7 @@ jobs:
       - name: git clone
         uses: connorjclark/action-cached-lfs-checkout@f082d118c76ebb8e100c35719e76b86866146f9d
         with:
+          ref: ${{ inputs.ref }}
           enableCrossOsArchive: true
 
       - name: Set up with the build

@@ -1,0 +1,98 @@
+name: Uploaded replays (fork pull request)
+# The refresh workflow finds this run by this name: a pull_request_target run
+# is recorded against the base branch, not the pull request's commit.
+run-name: 'Uploaded replays for #${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}'
+
+# CI does not run the uploaded replays for a pull request from a fork: such a
+# run gets no secrets, so it cannot read their baselines. Adding the
+# `run-uploaded-replays` label to the pull request runs them here instead,
+# and reports like CI does: a compare report, and a comment on the pull
+# request. The label is removed when the run is done, so it can be added again
+# after a later push.
+#
+# SECURITY: this runs on pull_request_target, so that it has the read key of
+# the baselines bucket, and it builds and runs the pull request's code with
+# that key. Adding the label is saying that the code was reviewed and is safe
+# to run. Only people who can label pull requests can do that, and what runs
+# is the commit that was labeled, not a later push.
+#
+# What limits the damage if it is not safe after all:
+#   - The jobs that run the pull request's code get a read-only token, and no
+#     secret but that key, which reads one bucket of replay baselines.
+#   - The build does not save the compiler cache.
+#   - The report job, which can comment on the pull request, runs the base
+#     branch's code. It reads the other jobs' results as data only.
+on:
+  pull_request_target:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  uploads:
+    # Every label added to a pull request starts this workflow; only this one,
+    # on a fork's pull request, does anything. A branch of this repository
+    # gets the uploaded replays from CI.
+    if: ${{ github.event.label.name == 'run-uploaded-replays' && github.event.pull_request.head.repo.full_name != github.repository }}
+    uses: ./.github/workflows/test.yml
+    # What test.yml's uploaded replay jobs ask for (a called workflow gets no
+    # more than its caller has).
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    with:
+      # The platform CI asserts them on, which the compare step takes its
+      # baseline build from.
+      runs-on: ubuntu-22.04
+      arch: x64
+      compiler: clang
+      config: RelWithDebInfo
+      ref: ${{ github.event.pull_request.head.sha }}
+      replay-uploads: true
+      only-replay-uploads: true
+    secrets:
+      ZC_REPLAYS_READ_ACCESS_KEY_ID: ${{ secrets.ZC_REPLAYS_READ_ACCESS_KEY_ID }}
+      ZC_REPLAYS_READ_SECRET_ACCESS_KEY: ${{ secrets.ZC_REPLAYS_READ_SECRET_ACCESS_KEY }}
+
+  report:
+    needs: uploads
+    if: ${{ always() && (needs.uploads.result == 'success' || needs.uploads.result == 'failure') }}
+    name: Replay uploads report
+    runs-on: ubuntu-latest
+    permissions:
+      # Read the run's jobs, comment on the pull request and remove its label.
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      # The base branch: nothing of the pull request's runs in this job.
+      - name: git clone
+        uses: connorjclark/action-cached-lfs-checkout@f082d118c76ebb8e100c35719e76b86866146f9d
+        with:
+          include: ''
+          enableCrossOsArchive: true
+
+      - uses: ./.github/actions/replay-uploads-report
+        with:
+          pr: ${{ github.event.pull_request.number }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          comment-on-success: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          surge-token: ${{ secrets.SURGE_TOKEN }}
+
+  remove-label:
+    needs: report
+    if: ${{ always() && github.event.label.name == 'run-uploaded-replays' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/run-uploaded-replays" || true

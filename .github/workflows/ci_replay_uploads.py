@@ -215,8 +215,12 @@ def compare_replay_uploads(ctx: CiContext, args):
         path.write_text(json.dumps(test_results, indent=2), 'utf-8')
 
     relabel(baseline_results / 'test_results.json', baseline_run_id, baseline_label)
+    # For a fork's pull request (replay-uploads-fork.yml), the run's own ref
+    # is the base branch.
     current_ref = (
-        os.environ.get('GITHUB_REF_NAME') or os.environ.get('GITHUB_REF') or 'current'
+        os.environ.get('GITHUB_HEAD_REF')
+        or os.environ.get('GITHUB_REF_NAME')
+        or 'current'
     )
     relabel(test_results_path, args.run_id, f'{current_ref} (current)')
 
@@ -326,8 +330,16 @@ def _get_run_artifacts(gh, run: dict) -> list[dict]:
 REPLAY_REPORT_MARKER = '<!-- zc-replay-uploads-report -->'
 
 # On a pull request, starts the refresh workflow for what failed in its latest
-# CI run (see replay-uploads-refresh.yml).
+# run of the uploaded replays (see replay-uploads-refresh.yml).
 REFRESH_LABEL = 'accept-replay-changes'
+# On a fork's pull request, runs the uploaded replays (see
+# replay-uploads-fork.yml). CI runs them for the others.
+RUN_LABEL = 'run-uploaded-replays'
+
+
+# Whether a pull request's branch is in another repository (which may be gone).
+def _is_from_fork(pr: dict, repo_str: str) -> bool:
+    return (pr['head'].get('repo') or {}).get('full_name') != repo_str
 
 
 def _upsert_pr_comment(gh, pr: dict, marker: str, body: str, create: bool = True):
@@ -451,6 +463,15 @@ def _replay_uploads_outcome(jobs) -> str:
     help="The pull request to comment on (0: none, the report only goes to the job summary)",
 )
 @argument(
+    "--head-sha",
+    help="The commit that was tested, when it is not the run's own (a pull_request_target run)",
+)
+@argument(
+    "--comment-on-success",
+    action="store_true",
+    help="Comment when every replay passed even if the pull request has no comment yet",
+)
+@argument(
     "--artifacts",
     default=str(tmp_dir / "replay_report/artifacts"),
     help="Where the run's replay-uploads-* artifacts were downloaded, one directory each",
@@ -468,22 +489,23 @@ def report_replay_uploads(ctx: CiContext, args):
 
     gh = _github_from_env()
     run = gh.get(f'repos/{ctx.repo}/actions/runs/{int(args.run_id)}')
-    sha = run['head_sha'][:10]
+    sha = (args.head_sha or run['head_sha'])[:10]
     pr = gh.get(f'repos/{ctx.repo}/pulls/{args.pr}') if args.pr else None
+    # The run of a fork's pull request is not on a branch that can be refreshed.
+    from_fork = bool(pr) and _is_from_fork(pr, ctx.repo)
 
     outcome = _replay_uploads_outcome(_get_run_jobs(gh, run))
     logger.info(f"Uploaded replays: {outcome}")
     if outcome != 'failure':
         if outcome == 'success' and pr:
-            # Only an earlier failure's comment is worth updating, and only
-            # when nothing was cancelled.
+            # Unless asked for, only an earlier failure's comment is worth
+            # updating, and only when nothing was cancelled.
             _upsert_pr_comment(
                 gh,
                 pr,
                 REPLAY_REPORT_MARKER,
-                f'## Uploaded replays: all pass on {sha}\n\n'
-                f'An earlier commit failed some of them (see this comment\'s edit history).',
-                create=False,
+                f'## Uploaded replays: all pass on {sha}',
+                create=args.comment_on_success,
             )
         return
 
@@ -532,19 +554,27 @@ def report_replay_uploads(ctx: CiContext, args):
             report += f" Baseline: {', '.join(baselines)}. It shows the first differing frame of each replay, and the frames around it."
         lines.append(report)
         lines += sorted({s['note'] for s in summaries if s['note']})
-        lines += [
-            '',
-            'If every change is intended, re-record these baselines with the `Refresh uploaded replay baselines` workflow, '
-            'which commits the new pins to the branch it runs on. '
-            + (
-                f'A maintainer can start it by adding the `{REFRESH_LABEL}` label to this pull request, or with:'
-                if pr
-                else 'Start it with:'
-            ),
-            '```',
-            f"gh workflow run replay-uploads-refresh.yml --ref {run['head_branch']} -f run-id={run['id']}",
-            '```',
-        ]
+        refresh = 'If every change is intended, re-record these baselines with the `Refresh uploaded replay baselines` workflow. '
+        if from_fork:
+            lines += [
+                '',
+                refresh
+                + f'A maintainer starts it by adding the `{REFRESH_LABEL}` label to this pull request.',
+            ]
+        else:
+            lines += [
+                '',
+                refresh
+                + 'It commits the new pins to the branch it runs on. '
+                + (
+                    f'A maintainer can start it by adding the `{REFRESH_LABEL}` label to this pull request, or with:'
+                    if pr
+                    else 'Start it with:'
+                ),
+                '```',
+                f"gh workflow run replay-uploads-refresh.yml --ref {run['head_branch']} -f run-id={run['id']}",
+                '```',
+            ]
 
     body = '\n'.join(lines)
     logger.info(body)
@@ -565,32 +595,26 @@ def report_replay_uploads(ctx: CiContext, args):
 
 @command(
     "refresh-replay-uploads",
-    help="Re-record the baselines of the known good uploaded replays with the build at --build-folder, and commit the new pins",
+    help="Re-record the baselines of the known good uploaded replays with the build at --build-folder",
 )
 @argument(
     "--summary",
     help="Re-record only the replays that failed in a CI run: the summary.json of its replay-report artifact (default: every known good replay)",
 )
 @argument(
-    "--no-commit", action="store_true", help="Leave the refreshed json uncommitted"
-)
-@argument(
-    "--branch",
-    default=os.environ.get('GITHUB_REF_NAME'),
-    help="The branch to commit to (default: the one the workflow runs on)",
-)
-@argument(
-    "--pr",
-    type=int,
-    default=0,
-    help="The pull request whose report comment to update once committed (0: none)",
+    "--out",
+    default=str(tmp_dir / "replay_uploads_refresh/refresh.json"),
+    help="Where to write the pins that changed, for apply-replay-uploads-refresh",
 )
 def refresh_replay_uploads(ctx: CiContext, args):
-    """Run by the refresh workflow, on the branch to commit to. Re-records with
+    """The first half of the refresh workflow. Re-records with
     scripts/replay_uploads.py --refresh_known_good, which uploads the new
-    baselines to the bucket and rewrites the known good json; that json is then
-    committed and pushed to the branch, and a CI run is started on it (a push
-    by a workflow starts none).
+    baselines to the bucket and rewrites the known good json in place, and
+    writes the pins that changed to --out.
+
+    This is the half that runs the branch's code, which for a fork's pull
+    request is not ours. So it gets the bucket's write key and nothing else,
+    and what it leaves is only data to apply-replay-uploads-refresh.
     """
     known_good_path = root_dir / 'scripts/replay_uploads_known_good_replays.json'
     cmd = [
@@ -602,6 +626,7 @@ def refresh_replay_uploads(ctx: CiContext, args):
         ctx.get_binary_dir(),
     ]
     before = json.loads(known_good_path.read_text('utf-8'))
+    run_script = True
     if args.summary:
         summary = json.loads(Path(args.summary).read_text('utf-8'))
         keys = sorted({entry['key'] for entry in summary['failing']})
@@ -609,25 +634,111 @@ def refresh_replay_uploads(ctx: CiContext, args):
             logger.info(
                 f"No uploaded replay failed in run {summary['run_id']}, nothing to refresh"
             )
-            return
+            run_script = False
         for key in keys:
             cmd += ['--only', key]
 
-    logger.info(f"Running: {shlex.join(str(c) for c in cmd)}")
-    if subprocess.run(cmd).returncode != 0:
-        logger.error(
-            "Re-recording failed: some replay no longer plays through, which is a bug to look into, not an intended change."
-        )
-        sys.exit(1)
+    if run_script:
+        logger.info(f"Running: {shlex.join(str(c) for c in cmd)}")
+        if subprocess.run(cmd).returncode != 0:
+            logger.error(
+                "Re-recording failed: some replay no longer plays through, which is a bug to look into, not an intended change."
+            )
+            sys.exit(1)
 
     after = json.loads(known_good_path.read_text('utf-8'))
-    moved = sorted(k for k in after if after[k] != before.get(k))
+    moved = {k: after[k] for k in sorted(after) if after[k] != before.get(k)}
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps({'moved': moved}, indent=2), 'utf-8')
+    logger.info(f"{len(moved)} uploaded replay baselines changed")
+
+
+# The pins that refresh-replay-uploads wrote. They can come from a job that ran
+# a fork's code, so take nothing from the file but pins of the expected form.
+def _read_moved_pins(path: Path) -> dict[str, dict]:
+    moved = json.loads(path.read_text('utf-8'))['moved']
+    for key, pin in moved.items():
+        ok = (
+            re.fullmatch(r'[0-9A-F]{32}/[0-9a-f-]{36}\.zplay', key)
+            and isinstance(pin, dict)
+            and set(pin) == {'length', 'frames', 'baseline'}
+            and type(pin['length']) is int
+            and type(pin['frames']) is int
+            and isinstance(pin['baseline'], str)
+            and re.fullmatch(r'[0-9a-f]{64}', pin['baseline'])
+        )
+        if not ok:
+            logger.error(f"Not a known good replay pin: {key!r}")
+            sys.exit(1)
+    return moved
+
+
+@command(
+    "apply-replay-uploads-refresh",
+    help="Commit the pins that refresh-replay-uploads re-recorded to the branch, or for a fork's pull request, say how to",
+)
+@argument(
+    "--refresh",
+    default=str(tmp_dir / "replay_uploads_refresh/refresh.json"),
+    help="The pins that changed, from refresh-replay-uploads",
+)
+@argument(
+    "--branch",
+    default=os.environ.get('GITHUB_REF_NAME'),
+    help="The branch to commit to (default: the one the workflow runs on)",
+)
+@argument(
+    "--pr",
+    type=int,
+    default=0,
+    help="The pull request whose report comment to update (0: none)",
+)
+@argument("--run-id", required=True, help="Current GitHub Run ID")
+def apply_replay_uploads_refresh(ctx: CiContext, args):
+    """The second half of the refresh workflow, which has the token that can
+    push and comment, and runs none of the code that was re-recorded with.
+
+    Commits the changed pins to the branch and starts a CI run on it (a push by
+    a workflow starts none). A fork's branch is not ours to push to: its pull
+    request gets a comment with the command that fetches the refreshed json.
+    Either way the pull request's report comment says what happened.
+    """
+    moved = _read_moved_pins(Path(args.refresh))
+    what = f'{len(moved)} uploaded replay baseline{"s" if len(moved) != 1 else ""}'
     if not moved:
         logger.info("Every replay re-recorded to the same baseline, nothing to commit")
         return
-    what = f'{len(moved)} uploaded replay baseline{"s" if len(moved) != 1 else ""}'
-    if args.no_commit:
-        logger.info(f"Refreshed {what}, left uncommitted")
+
+    gh = _github_from_env()
+    pr = gh.get(f'repos/{ctx.repo}/pulls/{args.pr}') if args.pr else None
+
+    def comment(text: str):
+        if not pr:
+            return
+        # Not worth failing a refresh that is already done.
+        try:
+            _upsert_pr_comment(
+                gh,
+                pr,
+                REPLAY_REPORT_MARKER,
+                f'## Uploaded replays: re-recorded {what}\n\n{text} '
+                f'What failed before is in this comment\'s edit history.',
+            )
+        except Exception as e:
+            logger.warning(f"Could not update the pull request's comment: {e}")
+
+    known_good_rel = 'scripts/replay_uploads_known_good_replays.json'
+    if pr and _is_from_fork(pr, ctx.repo):
+        comment(
+            f'The new baselines are uploaded, but this pull request\'s branch is in a fork, so the pins that point at them are not committed. '
+            f'On the branch, replace `{known_good_rel}` with the refreshed one, commit and push:\n'
+            f'```\n'
+            f'gh run download {int(args.run_id)} --repo {ctx.repo} --name replay-uploads-known-good --dir scripts\n'
+            f'```\n'
+            f'Then a maintainer adds the `{RUN_LABEL}` label again to check them.'
+        )
+        logger.info(f"Refreshed {what}; the pull request's branch is in a fork")
         return
 
     branch = args.branch
@@ -636,10 +747,10 @@ def refresh_replay_uploads(ctx: CiContext, args):
         sys.exit(1)
 
     # The checkout may not be the branch's head: a pull request's job runs on
-    # its merge commit, and the branch may have moved since this job began. So
-    # move to the head without touching the files, and bring only the pins
+    # its merge commit, and the branch may have moved since the workflow began.
+    # So move to the head without touching the files, and bring only the pins
     # that changed into its copy of the json.
-    known_good_rel = known_good_path.relative_to(root_dir).as_posix()
+    known_good_path = root_dir / known_good_rel
     run_cmd(['git', 'fetch', '--depth=1', 'origin', f'refs/heads/{branch}'])
     run_cmd(['git', 'reset', '--quiet', 'FETCH_HEAD'])
     head_known_good = json.loads(
@@ -647,7 +758,7 @@ def refresh_replay_uploads(ctx: CiContext, args):
             ['git', 'show', f'FETCH_HEAD:{known_good_rel}'], cwd=root_dir, text=True
         )
     )
-    head_known_good.update({key: after[key] for key in moved})
+    head_known_good.update(moved)
     known_good_path.write_text(
         json.dumps(dict(sorted(head_known_good.items())), indent=2)
     )
@@ -689,8 +800,8 @@ def refresh_replay_uploads(ctx: CiContext, args):
     ).strip()
     logger.info(f"Refreshed {what}, committed on {branch} as {sha}")
 
-    # Neither of these is worth failing a refresh that is already pushed.
-    gh = _github_from_env()
+    # Not worth failing a refresh that is already pushed.
+    ci = 'and CI is running on it'
     try:
         gh.post(
             f'repos/{ctx.repo}/actions/workflows/ci.yml/dispatches', {'ref': branch}
@@ -698,16 +809,5 @@ def refresh_replay_uploads(ctx: CiContext, args):
         logger.info(f"Started a CI run on {branch}")
     except Exception as e:
         logger.warning(f"Could not start a CI run on {branch}: {e}")
-    if args.pr:
-        try:
-            _upsert_pr_comment(
-                gh,
-                gh.get(f'repos/{ctx.repo}/pulls/{args.pr}'),
-                REPLAY_REPORT_MARKER,
-                f'## Uploaded replays: re-recorded {what}\n\n'
-                f'Committed to `{branch}` as {sha}, and CI is running on it. '
-                f'What failed before is in this comment\'s edit history.',
-                create=False,
-            )
-        except Exception as e:
-            logger.warning(f"Could not update the pull request's comment: {e}")
+        ci = 'but starting a CI run on it failed'
+    comment(f'Committed to `{branch}` as {sha}, {ci}.')
