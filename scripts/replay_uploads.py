@@ -89,6 +89,7 @@ import hashlib
 import io
 import json
 import lzma
+import math
 import os
 import shutil
 import subprocess
@@ -190,7 +191,12 @@ parser.add_argument(
 )
 parser.add_argument(
     '--shard',
-    help='Run only this part of the known good replays, ex: 2/6. Shards hold whole quests and are balanced by frame count',
+    help='Run only this part of the known good replays, ex: 2/4. Shards hold whole quests and are balanced by frame count',
+)
+parser.add_argument(
+    '--max_frames',
+    type=int,
+    help='Stop each replay at this frame, which passes it if nothing failed before. Not for --update: a baseline is of the whole replay',
 )
 parser.add_argument(
     '--extra_args',
@@ -208,6 +214,8 @@ if args.refresh_known_good:
     args.only_known_good = True
 if args.ci:
     args.only_known_good = True
+if args.max_frames is not None and args.update:
+    parser.error('--max_frames cannot be used when updating replays')
 
 # The bucket players' replays are uploaded to.
 bucket = None
@@ -647,6 +655,8 @@ def run_replays():
         run_args.append('--no-optimize-zasm')
     if args.extra_args:
         run_args.append(f'--extra_args={args.extra_args}')
+    if args.max_frames is not None:
+        run_args.append(f'--frame={args.max_frames}')
     # With no paths, run_replay_tests.py would run every replay in replays_dir instead.
     if not updated_paths:
         print('No replays to run')
@@ -875,9 +885,10 @@ def prepare_known_good_replays(wanted_keys: list[str], known_good: dict) -> list
 # but of whole quests: a quest's replays stay together, so that only one shard
 # has to download its qst.
 #
-# A replay's cost is its frame count. Quests differ a lot in how fast a frame
-# runs, but balancing by measured time came out no better: the slowest shard
-# is the one holding the longest replay either way.
+# A replay's cost is its frame count, or --max_frames if it stops there. Quests
+# differ a lot in how fast a frame runs, but balancing by measured time came
+# out no better: the slowest shard is the one holding the longest replay either
+# way.
 def get_shard(keys: list[str], known_good: dict, shard: str) -> list[str]:
     index, count = (int(s) for s in shard.split('/'))
     if index > count or index <= 0 or count <= 0:
@@ -886,8 +897,10 @@ def get_shard(keys: list[str], known_good: dict, shard: str) -> list[str]:
     keys_by_qst = {}
     for key in keys:
         keys_by_qst.setdefault(key.split('/')[0], []).append(key)
+    max_frames = args.max_frames if args.max_frames is not None else math.inf
     costs = {
-        qst: sum(known_good[k]['frames'] for k in ks) for qst, ks in keys_by_qst.items()
+        qst: sum(min(known_good[k]['frames'], max_frames) for k in ks)
+        for qst, ks in keys_by_qst.items()
     }
 
     shards = [[] for _ in range(count)]
