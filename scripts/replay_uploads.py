@@ -62,7 +62,8 @@
 # records how much of the replay was validated, so that everyone runs the same thing
 # after the player uploads a longer version; a replay whose newly uploaded part fails
 # falls back to its previous pin. No more than the first million frames of a replay
-# are used (see max_frames).
+# are used (see max_frames), and nothing from where it sits idle for half an hour
+# (see max_idle_frames).
 #
 #   python scripts/replay_uploads.py --update --update_known_good
 #
@@ -332,6 +333,12 @@ def read_replay(path: Path) -> tuple[dict[str, str], list[str]]:
 # the idling. Playback ends at the last step, so the idle frames are never run.
 max_idle_tail_frames = 60 * 60 * 5
 
+# A replay with this long between two of its steps (the player walked away, and
+# came back) is cut off at the first such gap. Not as short as for the tail:
+# this drops whatever was played after, and nothing can be dropped from the
+# middle of a replay.
+max_idle_frames = 60 * 60 * 30
+
 # No more than this much of a replay is used (4.6 hours of play): a few of the
 # hundreds of uploaded replays are several times longer, and took half of the
 # time it takes to run all of them.
@@ -384,17 +391,24 @@ def get_replay_pin(key: str) -> dict:
     if pin['frames'] - last_frame > max_idle_tail_frames:
         pin = {'length': last_index + 1, 'frames': last_frame}
 
-    if pin['frames'] > max_frames:
-        # Cut it off at its last step within the limit that isn't a quit.
-        while last_index >= 0 and (
-            get_step_frame(steps[last_index]) > max_frames
-            or steps[last_index].startswith('Q')
+    # The last step before the first long gap, or the limit.
+    cut_index = None
+    previous_frame = 0
+    for index in range(last_index + 1):
+        frame = get_step_frame(steps[index])
+        if frame > max_frames or (
+            index > 0 and frame - previous_frame > max_idle_frames
         ):
-            last_index -= 1
-        if last_index >= 0:
+            cut_index = index - 1
+            break
+        previous_frame = frame
+    if cut_index is not None:
+        while cut_index >= 0 and steps[cut_index].startswith('Q'):
+            cut_index -= 1
+        if cut_index >= 0:
             pin = {
-                'length': last_index + 1,
-                'frames': get_step_frame(steps[last_index]),
+                'length': cut_index + 1,
+                'frames': get_step_frame(steps[cut_index]),
             }
 
     return pin
