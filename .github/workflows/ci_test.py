@@ -173,10 +173,12 @@ def unit_tests(ctx: CiContext, args):
         )
 
     logger.info("Discovering and running unittests...")
-    run_python_cmd("-m unittest discover tests", env=env)
+    # The durations show where the time goes: the runners differ a lot (the
+    # mac one takes several times longer than the rest).
+    run_python_cmd("-m unittest discover tests --durations 30", env=env)
 
     logger.info("Running pytest unit tests...")
-    run_python_cmd("-m pytest tests/test_replay_harness.py", env=env)
+    run_python_cmd("-m pytest tests/test_replay_harness.py --durations=10", env=env)
 
 
 # -----------------------------------------------------------------------------
