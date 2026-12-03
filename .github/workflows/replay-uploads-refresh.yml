@@ -13,8 +13,14 @@ name: Refresh uploaded replay baselines
 # replay is re-recorded. Either way, nothing is written unless every replay it
 # re-records still plays through.
 #
-# A push by this workflow starts no CI run. On a pull request branch, pull the
-# commit, fold it into yours and push.
+# On a pull request, adding the `accept-replay-changes` label does the same for
+# the replays that failed in the CI run of its latest commit. Only people who
+# can label pull requests can do that, and only for a branch of this
+# repository: a fork's pull request gets no secrets. The label is removed
+# again when the job is done.
+#
+# A push by a workflow starts no CI run of its own, so after pushing, this
+# starts one on the branch.
 #
 # This is the one place the bucket's write key is used; the uploads job in
 # test.yml only reads.
@@ -29,11 +35,8 @@ on:
         type: boolean
         description: 'Commit the refreshed json to this branch (otherwise it is only an artifact)'
         default: true
-
-# Two refreshes of a branch would race on it.
-concurrency:
-  group: replay-uploads-refresh-${{ github.ref }}
-  cancel-in-progress: false
+  pull_request:
+    types: [labeled]
 
 permissions:
   contents: read
@@ -43,6 +46,9 @@ env:
 
 jobs:
   build:
+    # Every label added to a pull request starts this workflow; only this one
+    # does anything.
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.label.name == 'accept-replay-changes' && github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/build.yml
     with:
       runs-on: ubuntu-22.04
@@ -56,10 +62,16 @@ jobs:
     name: Replay uploads refresh
     runs-on: ubuntu-22.04
     timeout-minutes: 300
+    # Two refreshes of a branch would race on it.
+    concurrency:
+      group: replay-uploads-refresh-${{ github.head_ref || github.ref }}
+      cancel-in-progress: false
     permissions:
-      # Read the given run's report, push the refreshed json.
-      actions: read
+      # Read the given run's report and start a CI run, push the refreshed
+      # json, edit the pull request's comment and remove its label.
+      actions: write
       contents: write
+      pull-requests: write
     steps:
       - name: git clone
         uses: connorjclark/action-cached-lfs-checkout@f082d118c76ebb8e100c35719e76b86866146f9d
@@ -73,19 +85,37 @@ jobs:
           package-name: ${{ needs.build.outputs.package-name }}
           config: RelWithDebInfo
 
-      # What failed in the given run, from its Replay uploads report job.
+      # What failed in the given run, from its Replay uploads report job. For a
+      # label, that is the failed CI run of the pull request's latest commit.
       - name: Download the run's report
-        if: ${{ inputs.run-id != '' }}
+        id: report
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ inputs.run-id }}
-        run: gh run download "$RUN_ID" --repo ${{ github.repository }} --name replay-report --dir .tmp/replay_report
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event pull_request \
+              --commit "$HEAD_SHA" --status failure --limit 1 --json databaseId --jq '.[0].databaseId // ""')
+            if [[ -z "$RUN_ID" ]]; then
+              echo "::error::No failed CI run for $HEAD_SHA. Add the label once CI has finished and uploaded replays failed."
+              exit 1
+            fi
+          fi
+          if [[ -n "$RUN_ID" ]]; then
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name replay-report --dir .tmp/replay_report
+            echo "summary=.tmp/replay_report/summary.json" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Refresh known good replays
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.ZC_REPLAYS_WRITE_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ZC_REPLAYS_WRITE_SECRET_ACCESS_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUILD_TYPE: RelWithDebInfo
+          # A pull request's job is checked out at its merge commit; the pins
+          # are committed to its branch.
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: >
           bash .github/workflows/run_python.sh .github/workflows/ci.py refresh-replay-uploads
           --repo ${{ github.repository }}
@@ -93,8 +123,17 @@ jobs:
           --arch x64
           --compiler clang
           --build-folder zc-extracted
-          ${{ inputs.run-id != '' && '--summary .tmp/replay_report/summary.json' || '' }}
-          ${{ inputs.commit && ' ' || '--no-commit' }}
+          --branch "$BRANCH"
+          --pr ${{ github.event.pull_request.number || 0 }}
+          ${{ steps.report.outputs.summary && format('--summary {0}', steps.report.outputs.summary) || '' }}
+          ${{ github.event_name == 'workflow_dispatch' && !inputs.commit && '--no-commit' || '' }}
+
+      # So that it can be added again after another push.
+      - name: Remove the label
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/${{ github.event.pull_request.number }}/labels/accept-replay-changes" || true
 
       # Also when the step above failed: the new baselines are in the bucket
       # before the json is committed, so if the push is refused (someone else
@@ -114,7 +153,6 @@ jobs:
           cd .tmp
           bash ../.github/workflows/run_python.sh -m tarfile -c replay_uploads_test_results.tar replay_uploads_test_results*
 
-      # Not named replays-*: the compare report collects those as test suite shards.
       - name: Upload test results
         uses: actions/upload-artifact@v7
         if: failure()

@@ -325,6 +325,10 @@ def _get_run_artifacts(gh, run: dict) -> list[dict]:
 # than piling up a new comment per push.
 REPLAY_REPORT_MARKER = '<!-- zc-replay-uploads-report -->'
 
+# On a pull request, starts the refresh workflow for what failed in its latest
+# CI run (see replay-uploads-refresh.yml).
+REFRESH_LABEL = 'accept-replay-changes'
+
 
 def _upsert_pr_comment(gh, pr: dict, marker: str, body: str, create: bool = True):
     body = f'{marker}\n{body}'
@@ -531,7 +535,12 @@ def report_replay_uploads(ctx: CiContext, args):
         lines += [
             '',
             'If every change is intended, re-record these baselines with the `Refresh uploaded replay baselines` workflow, '
-            'which commits the new pins to the branch it runs on:',
+            'which commits the new pins to the branch it runs on. '
+            + (
+                f'A maintainer can start it by adding the `{REFRESH_LABEL}` label to this pull request, or with:'
+                if pr
+                else 'Start it with:'
+            ),
             '```',
             f"gh workflow run replay-uploads-refresh.yml --ref {run['head_branch']} -f run-id={run['id']}",
             '```',
@@ -565,11 +574,23 @@ def report_replay_uploads(ctx: CiContext, args):
 @argument(
     "--no-commit", action="store_true", help="Leave the refreshed json uncommitted"
 )
+@argument(
+    "--branch",
+    default=os.environ.get('GITHUB_REF_NAME'),
+    help="The branch to commit to (default: the one the workflow runs on)",
+)
+@argument(
+    "--pr",
+    type=int,
+    default=0,
+    help="The pull request whose report comment to update once committed (0: none)",
+)
 def refresh_replay_uploads(ctx: CiContext, args):
     """Run by the refresh workflow, on the branch to commit to. Re-records with
     scripts/replay_uploads.py --refresh_known_good, which uploads the new
     baselines to the bucket and rewrites the known good json; that json is then
-    committed and pushed to the branch.
+    committed and pushed to the branch, and a CI run is started on it (a push
+    by a workflow starts none).
     """
     known_good_path = root_dir / 'scripts/replay_uploads_known_good_replays.json'
     cmd = [
@@ -609,10 +630,28 @@ def refresh_replay_uploads(ctx: CiContext, args):
         logger.info(f"Refreshed {what}, left uncommitted")
         return
 
-    branch = os.environ.get('GITHUB_REF_NAME')
+    branch = args.branch
     if not branch:
-        logger.error("No branch to commit to (GITHUB_REF_NAME is not set)")
+        logger.error("No branch to commit to (pass --branch)")
         sys.exit(1)
+
+    # The checkout may not be the branch's head: a pull request's job runs on
+    # its merge commit, and the branch may have moved since this job began. So
+    # move to the head without touching the files, and bring only the pins
+    # that changed into its copy of the json.
+    known_good_rel = known_good_path.relative_to(root_dir).as_posix()
+    run_cmd(['git', 'fetch', '--depth=1', 'origin', f'refs/heads/{branch}'])
+    run_cmd(['git', 'reset', '--quiet', 'FETCH_HEAD'])
+    head_known_good = json.loads(
+        subprocess.check_output(
+            ['git', 'show', f'FETCH_HEAD:{known_good_rel}'], cwd=root_dir, text=True
+        )
+    )
+    head_known_good.update({key: after[key] for key in moved})
+    known_good_path.write_text(
+        json.dumps(dict(sorted(head_known_good.items())), indent=2)
+    )
+
     message_path = tmp_dir / 'replay_uploads_refresh_commit.txt'
     message_path.write_text(
         '\n'.join(
@@ -636,7 +675,39 @@ def refresh_replay_uploads(ctx: CiContext, args):
             '41898282+github-actions[bot]@users.noreply.github.com',
         ]
     )
-    run_cmd(['git', 'add', str(known_good_path)])
+    run_cmd(['git', 'add', known_good_rel])
+    if (
+        subprocess.run(['git', 'diff', '--cached', '--quiet'], cwd=root_dir).returncode
+        == 0
+    ):
+        logger.info(f"{branch} already has these pins, nothing to commit")
+        return
     run_cmd(['git', 'commit', '-F', str(message_path)])
     run_cmd(['git', 'push', 'origin', f'HEAD:refs/heads/{branch}'])
-    logger.info(f"Refreshed {what}, committed on {branch}")
+    sha = subprocess.check_output(
+        ['git', 'rev-parse', 'HEAD'], cwd=root_dir, text=True
+    ).strip()
+    logger.info(f"Refreshed {what}, committed on {branch} as {sha}")
+
+    # Neither of these is worth failing a refresh that is already pushed.
+    gh = _github_from_env()
+    try:
+        gh.post(
+            f'repos/{ctx.repo}/actions/workflows/ci.yml/dispatches', {'ref': branch}
+        )
+        logger.info(f"Started a CI run on {branch}")
+    except Exception as e:
+        logger.warning(f"Could not start a CI run on {branch}: {e}")
+    if args.pr:
+        try:
+            _upsert_pr_comment(
+                gh,
+                gh.get(f'repos/{ctx.repo}/pulls/{args.pr}'),
+                REPLAY_REPORT_MARKER,
+                f'## Uploaded replays: re-recorded {what}\n\n'
+                f'Committed to `{branch}` as {sha}, and CI is running on it. '
+                f'What failed before is in this comment\'s edit history.',
+                create=False,
+            )
+        except Exception as e:
+            logger.warning(f"Could not update the pull request's comment: {e}")

@@ -49,7 +49,8 @@
 #
 # To re-record baselines after a change that intentionally alters gameplay or
 # graphics, dispatch .github/workflows/replay-uploads-refresh.yml on your branch. Give
-# it a failing CI run's id to re-record only what failed there. It records on Linux
+# it a failing CI run's id to re-record only what failed there. On a pull request, a
+# maintainer adding the `accept-replay-changes` label does that. It records on Linux
 # x64 and commits the new pins. The local equivalent is below, but it uploads
 # baselines recorded on your platform. Every replay must still pass, otherwise nothing
 # is written: one that no longer passes is a bug to investigate, not something to drop
