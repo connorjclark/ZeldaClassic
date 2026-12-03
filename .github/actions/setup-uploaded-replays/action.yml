@@ -31,7 +31,6 @@ runs:
 
     # llvm provides llvm-symbolizer, without which ASan reports have no symbols.
     - name: Install Linux Test Dependencies
-      if: ${{ runner.os == 'Linux' }}
       shell: bash
       run: sudo apt-get update && sudo apt-get install libopengl0 lldb libpulse0 xvfb ${{ inputs.config == 'Asan' && 'llvm' || '' }}
 
