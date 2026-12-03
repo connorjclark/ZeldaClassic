@@ -85,7 +85,9 @@ jobs:
           - runs-on: windows-11-arm
             arch: arm64
             compiler: msvc
-            num-shards: 5
+            # Setup takes about 4 minutes a shard here (Python runs emulated),
+            # for a replay load that 5 shards each got through in under 6.
+            num-shards: 3
             config: RelWithDebInfo
           - runs-on: macos-15-intel
             arch: intel
