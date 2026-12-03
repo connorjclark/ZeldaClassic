@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ci_common import (
     CiContext,
+    find_pr_comment,
     argument,
     command,
     github_from_env,
@@ -320,6 +321,9 @@ def _get_run_artifacts(gh, run: dict) -> list[dict]:
 # Identifies the one comment a pull request gets, which later runs edit rather
 # than piling up a new comment per push.
 REPLAY_REPORT_MARKER = '<!-- zc-replay-uploads-report -->'
+# In the report comment, between what failed and how to accept it.
+REPLAY_REPORT_ACCEPT_MARKER = '<!-- zc-replay-uploads-accept -->'
+REPLAY_REPORT_HEADING = '## Uploaded replays: '
 
 
 # Whether a pull request's branch is in another repository (which may be gone).
@@ -498,7 +502,7 @@ def report_replay_uploads(ctx: CiContext, args):
                 gh,
                 pr,
                 REPLAY_REPORT_MARKER,
-                f'## Uploaded replays: all pass on {sha}',
+                f'{REPLAY_REPORT_HEADING}all pass on {sha}',
                 create=args.comment_on_success,
             )
         return
@@ -527,7 +531,7 @@ def report_replay_uploads(ctx: CiContext, args):
             artifacts_dir, run['id']
         )
 
-    lines = [f'## Uploaded replays: {len(failing)} failed on {sha}', '']
+    lines = [f'{REPLAY_REPORT_HEADING}{len(failing)} failed on {sha}', '']
     if not failing:
         lines.append(
             f'The jobs failed before running any replay, so there is nothing to compare. See [the run]({run["html_url"]}).'
@@ -569,6 +573,7 @@ def report_replay_uploads(ctx: CiContext, args):
             )
         lines += [
             '',
+            REPLAY_REPORT_ACCEPT_MARKER,
             f'If every change is intended, re-record these baselines with the `Refresh uploaded replay baselines` workflow. {how}',
             '```',
             f'gh workflow run replay-uploads-refresh.yml --repo {ctx.repo} {inputs}',
@@ -673,6 +678,17 @@ def _read_moved_pins(path: Path) -> dict[str, dict]:
     return moved
 
 
+# What failed, with its compare report, from the pull request's report comment:
+# everything between the heading's prefix and the instructions to accept. None
+# if the comment is not about failures.
+def _failures_in_report_comment(comment):
+    body = (comment or {}).get('body') or ''
+    start = f'{REPLAY_REPORT_MARKER}\n{REPLAY_REPORT_HEADING}'
+    if not body.startswith(start) or REPLAY_REPORT_ACCEPT_MARKER not in body:
+        return None
+    return body[len(start) :].split(REPLAY_REPORT_ACCEPT_MARKER)[0].strip()
+
+
 @command(
     "apply-replay-uploads-refresh",
     help="Commit the pins that refresh-replay-uploads re-recorded to the branch, or for a fork's pull request, say how to",
@@ -720,13 +736,13 @@ def apply_replay_uploads_refresh(ctx: CiContext, args):
             return
         # Not worth failing a refresh that is already done.
         try:
-            upsert_pr_comment(
-                gh,
-                pr,
-                REPLAY_REPORT_MARKER,
-                f'## Uploaded replays: re-recorded {what}\n\n{text} '
-                f'What failed before is in this comment\'s edit history.',
+            body = f'{REPLAY_REPORT_HEADING}re-recorded {what}\n\n{text}'
+            before = _failures_in_report_comment(
+                find_pr_comment(gh, pr, REPLAY_REPORT_MARKER)
             )
+            if before:
+                body += f'\n\n### Before: {before}'
+            upsert_pr_comment(gh, pr, REPLAY_REPORT_MARKER, body)
         except Exception as e:
             logger.warning(f"Could not update the pull request's comment: {e}")
 

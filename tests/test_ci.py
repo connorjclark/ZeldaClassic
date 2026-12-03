@@ -282,6 +282,20 @@ class TestReplayReport(unittest.TestCase):
         gh.run['event'] = 'push'
         self.assertEqual(comment(), [])
 
+    def test_failures_in_report_comment(self):
+        before = self.ci._failures_in_report_comment
+        marker = self.ci.REPLAY_REPORT_MARKER
+        accept = self.ci.REPLAY_REPORT_ACCEPT_MARKER
+        failed = f'{marker}\n## Uploaded replays: 2 failed on abc\n\ntable\n\n[Compare report](url).'
+        self.assertEqual(
+            before({'body': f'{failed}\n\n{accept}\nIf every change is intended'}),
+            '2 failed on abc\n\ntable\n\n[Compare report](url).',
+        )
+        # A comment that is not about failures has nothing to keep.
+        self.assertIsNone(before({'body': f'{marker}\n## Uploaded replays: all pass'}))
+        self.assertIsNone(before({'body': failed}))
+        self.assertIsNone(before(None))
+
     def test_table_cell(self):
         self.assertEqual(
             self.ci._table_cell('CHECK failed at x.cpp:1 f: a || b'),
