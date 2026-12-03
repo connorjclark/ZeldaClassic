@@ -325,6 +325,19 @@ jobs:
           --shard ${{ matrix.shard_index }}/6
           --build_folder zc-extracted/bin
           ${{ inputs.replay-uploads-playback && '--replay' || '' }}
+          --only 0AC8E4FC595FCD8F59127127EBEBD603/38930823-5eb7-4c1e-81c4-b27d82908df9.zplay
+          --only F703C2C657CCB2ED85F4ED0336399C92/c48b44df-0349-4831-9fea-634abc524996.zplay
+          --only 0621415C991799868C52CD563691CECD/c4313e5f-03c0-4c38-98a3-05602f604b3f.zplay
+          --only 46E46AB0FA2C8C5110805423D8094EB6/bf23b4e3-43f3-4d84-9e9e-83c2b372fb2d.zplay
+          --only 8AECDA57C7BF5769F164A3493C566DCE/8ebab304-59f8-49c9-93ce-efd74d4ba94d.zplay
+          --only 0FD65EB9CABE42746283CCFD7E422FE3/5689f2af-0078-4c83-8a68-474ea56d463b.zplay
+          --only 6CD59BD902BFC68A62385ACE975E0F41/fa8e53ae-b54f-43ab-b6e4-055a90d8952c.zplay
+          --only CF1E41CED10A22B8856133B511E8BB69/b9e0db68-586f-4c2e-858b-b5d614660549.zplay
+          --only 52ED99487392EAA35FB2F5DC2389AF56/bf0fe279-c5b4-41a9-9219-ca97dc5462e8.zplay
+          --only CB5CD601DEC15954220912A2DB3A88F1/7b3d81d6-2178-4554-a1dc-13c77a04a324.zplay
+          --only 49911056323B6107433E4CFBCB06A9CC/52b2fa9e-3758-4693-bf26-94e70d917a28.zplay
+          --only F7B5D6FE29B6C789B7BEA59388223C90/173a2175-d125-4d85-9001-11ef337e7331.zplay
+          "--extra_args=-replay-debug-corrupt-frame 400"
 
       # Re-run the failing replays with the latest build of the base branch that
       # passed them, in this job: the replays and their quests are already here,
