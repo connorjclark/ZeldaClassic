@@ -626,6 +626,7 @@ def refresh_replay_uploads(ctx: CiContext, args):
         '-Xutf8',
         root_dir / 'scripts/replay_uploads.py',
         '--refresh_known_good',
+        '--extra_args=-replay-debug-corrupt-frame 400',
         '--build_folder',
         ctx.get_binary_dir(),
     ]
