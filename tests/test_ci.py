@@ -205,49 +205,93 @@ class TestReplayReport(unittest.TestCase):
         )
         self.assertEqual((run, artifact), (None, None))
 
-    def test_sort_uploads_results_by_side(self):
-        shard1 = 'replay-uploads-ubuntu-22.04-x64-clang-1-of-6'
-        shard3 = 'replay-uploads-ubuntu-22.04-x64-clang-3-of-6'
-        for artifact, sides in [
-            (shard1, ['current', 'baseline']),
-            (shard3, ['current']),
-        ]:
-            for side in sides:
-                rel = (
-                    'replay_uploads_test_results'
-                    if side == 'current'
-                    else 'replay_uploads_baseline/test_results'
-                )
-                path = self.work_dir / artifact / rel / 'test_results.json'
-                path.parent.mkdir(parents=True)
-                path.write_text(json.dumps({'side': side}), 'utf-8')
-                (path.parent / 'snapshot.png').write_bytes(b'')
-        summary = self.work_dir / shard1 / 'replay_uploads_summary/summary.json'
-        summary.parent.mkdir()
-        summary.write_text('{}', 'utf-8')
+    # One baseline per platform: the results of each side stay a test run of
+    # their own, and each platform's baseline comes right before its results.
+    def test_compare_report_sides(self):
+        sys.path.append(str(script_dir))
+        import compare_replays
 
-        work = self.work_dir / 'work'
-        self.ci._sort_uploads_results_by_side(self.work_dir, work)
+        def write(path: Path, runs_on, arch, names):
+            path.parent.mkdir(parents=True)
+            runs = [{'name': n, 'directory': n, 'path': n} for n in names]
+            path.write_text(
+                json.dumps(
+                    {
+                        'runs_on': runs_on,
+                        'arch': arch,
+                        'ci': True,
+                        'workflow_run_id': 1,
+                        'git_ref': 'ref',
+                        'zc_version': '',
+                        'time': '',
+                        'runs': [runs],
+                    }
+                ),
+                'utf-8',
+            )
 
+        current = self.work_dir / 'current'
+        baselines = self.work_dir / 'baselines'
+        linux = ('ubuntu-22.04', 'x64')
+        windows = ('windows-2022', 'x64')
+        write(current / 'linux-1/1/test_results.json', *linux, ['a.zplay'])
+        write(current / 'linux-2/1/test_results.json', *linux, ['b.zplay'])
+        write(current / 'windows-1/1/test_results.json', *windows, ['a.zplay'])
+        write(baselines / 'linux-1/1/test_results.json', *linux, ['a.zplay'])
+        write(baselines / 'linux-2/1/test_results.json', *linux, ['b.zplay'])
+        write(baselines / 'windows-1/1/test_results.json', *windows, ['a.zplay'])
+        self.ci_test.mark_baseline_test_results(current, False)
+        self.ci_test.mark_baseline_test_results(baselines, True)
+
+        def describe(test_runs):
+            return [
+                (t.runs_on, t.is_baseline, sorted(r.name for r in t.runs[0]))
+                for t in test_runs
+            ]
+
+        # A failure without snapshots is kept, which these all are.
+        def collect(directory):
+            test_runs = compare_replays.collect_many_test_results_from_dir(directory)
+            for test_results in test_runs:
+                for run in test_results.runs[0]:
+                    self.assertFalse(run.success)
+            return test_runs
+
+        test_runs = collect(current) + collect(baselines)
         self.assertEqual(
-            sorted(
-                p.relative_to(work).as_posix() for p in work.rglob('*') if p.is_file()
-            ),
+            describe(compare_replays.order_baselines_first(test_runs)),
             [
-                f'baseline/{shard1}/snapshot.png',
-                f'baseline/{shard1}/test_results.json',
-                f'current/{shard1}/snapshot.png',
-                f'current/{shard1}/test_results.json',
-                f'current/{shard3}/snapshot.png',
-                f'current/{shard3}/test_results.json',
+                ('ubuntu-22.04', True, ['a.zplay', 'b.zplay']),
+                ('ubuntu-22.04', False, ['a.zplay', 'b.zplay']),
+                ('windows-2022', True, ['a.zplay']),
+                ('windows-2022', False, ['a.zplay']),
             ],
         )
-        for side in ['baseline', 'current']:
-            results = json.loads(
-                (work / side / shard1 / 'test_results.json').read_text('utf-8')
-            )
-            self.assertEqual(results, {'side': side})
-        self.assertTrue(summary.exists())
+
+        # Both sides in one directory, told apart by path, as the uploaded
+        # replays' artifacts have them.
+        both = self.work_dir / 'both'
+        write(both / 'replay_uploads_test_results/test_results.json', *linux, ['a'])
+        write(
+            both / 'replay_uploads_baseline/test_results/test_results.json',
+            *linux,
+            ['a'],
+        )
+        self.ci_test.mark_baseline_test_results(
+            both, lambda path: 'replay_uploads_baseline' in path.parts
+        )
+        self.assertEqual(
+            describe(compare_replays.order_baselines_first(collect(both))),
+            [('ubuntu-22.04', True, ['a']), ('ubuntu-22.04', False, ['a'])],
+        )
+
+        # Without marked baselines the order is left alone: the first is it.
+        self.ci_test.mark_baseline_test_results(baselines, False)
+        test_runs = collect(current) + collect(baselines)
+        self.assertEqual(
+            describe(compare_replays.order_baselines_first(test_runs)),
+            describe(test_runs),
+        )
 
     def test_read_moved_pins(self):
         key = '00DB859E3DE649356F33ABF6C6B4F5E9/82d4e8f7-37d0-4724-88f6-f79d361e162c.zplay'
