@@ -215,8 +215,7 @@ def compare_replay_uploads(ctx: CiContext, args):
         path.write_text(json.dumps(test_results, indent=2), 'utf-8')
 
     relabel(baseline_results / 'test_results.json', baseline_run_id, baseline_label)
-    # For a fork's pull request (replay-uploads-fork.yml), the run's own ref
-    # is the base branch.
+    # A pull request's own ref is its merge commit (ex: 12/merge).
     current_ref = (
         os.environ.get('GITHUB_HEAD_REF')
         or os.environ.get('GITHUB_REF_NAME')
@@ -329,17 +328,22 @@ def _get_run_artifacts(gh, run: dict) -> list[dict]:
 # than piling up a new comment per push.
 REPLAY_REPORT_MARKER = '<!-- zc-replay-uploads-report -->'
 
-# On a pull request, starts the refresh workflow for what failed in its latest
-# run of the uploaded replays (see replay-uploads-refresh.yml).
-REFRESH_LABEL = 'accept-replay-changes'
-# On a fork's pull request, runs the uploaded replays (see
-# replay-uploads-fork.yml). CI runs them for the others.
-RUN_LABEL = 'run-uploaded-replays'
-
 
 # Whether a pull request's branch is in another repository (which may be gone).
 def _is_from_fork(pr: dict, repo_str: str) -> bool:
     return (pr['head'].get('repo') or {}).get('full_name') != repo_str
+
+
+# The open pull request of a branch of this repository, if it has one.
+def _find_pr_for_branch(gh, repo_str: str, branch: str):
+    owner = repo_str.split('/')[0]
+    pulls = gh.get(f'repos/{repo_str}/pulls', head=f'{owner}:{branch}', state='open')
+    return pulls[0] if pulls else None
+
+
+# Where a workflow is run by hand, for the people who would rather not use gh.
+def _workflow_page(repo_str: str, workflow_file: str) -> str:
+    return f'https://github.com/{repo_str}/actions/workflows/{workflow_file}'
 
 
 def _upsert_pr_comment(gh, pr: dict, marker: str, body: str, create: bool = True):
@@ -362,9 +366,14 @@ def _replay_cell(entry: dict) -> str:
     return f'`{qst_hash[:8]}…/{name[:8]}…`'
 
 
-# A failure text or quest title as a markdown table cell: a | would end it.
+# A failure text or quest title as a markdown table cell. Either can come from a
+# job that ran a fork's code, so nothing in it may act as markdown: no links,
+# no mentions, no end of the cell.
 def _table_cell(text) -> str:
-    return str(text).replace('|', '\\|')
+    text = ' '.join(str(text).split())
+    text = re.sub(r'([\\`*_{}\[\]()#+!|>~])', r'\\\1', text.replace('&', '&amp;'))
+    # After the escaping, which would break these.
+    return text.replace('<', '&lt;').replace('@', '&#64;')
 
 
 # One compare report for every uploaded replay that failed in a CI run, from
@@ -489,8 +498,15 @@ def report_replay_uploads(ctx: CiContext, args):
 
     gh = _github_from_env()
     run = gh.get(f'repos/{ctx.repo}/actions/runs/{int(args.run_id)}')
-    sha = (args.head_sha or run['head_sha'])[:10]
-    pr = gh.get(f'repos/{ctx.repo}/pulls/{args.pr}') if args.pr else None
+    head_sha = args.head_sha or run['head_sha']
+    sha = head_sha[:10]
+    if args.pr:
+        pr = gh.get(f'repos/{ctx.repo}/pulls/{args.pr}')
+    elif run['event'] == 'workflow_dispatch':
+        # The run the refresh workflow starts after it pushes to a branch.
+        pr = _find_pr_for_branch(gh, ctx.repo, run['head_branch'])
+    else:
+        pr = None
     # The run of a fork's pull request is not on a branch that can be refreshed.
     from_fork = bool(pr) and _is_from_fork(pr, ctx.repo)
 
@@ -523,6 +539,10 @@ def report_replay_uploads(ctx: CiContext, args):
     failing = sorted(
         (entry for s in summaries for entry in s['failing']), key=lambda f: f['key']
     )
+    # The summaries can come from jobs that ran a fork's code, and the keys go
+    # into the comment as code.
+    for entry in failing:
+        entry['key'] = re.sub(r'[^0-9A-Za-z/._-]', '?', str(entry['key']))
     report_url = report_dir = report_note = None
     if failing:
         report_url, report_dir, report_note = _build_uploads_compare_report(
@@ -554,27 +574,28 @@ def report_replay_uploads(ctx: CiContext, args):
             report += f" Baseline: {', '.join(baselines)}. It shows the first differing frame of each replay, and the frames around it."
         lines.append(report)
         lines += sorted({s['note'] for s in summaries if s['note']})
-        refresh = 'If every change is intended, re-record these baselines with the `Refresh uploaded replay baselines` workflow. '
+        page = _workflow_page(ctx.repo, 'replay-uploads-refresh.yml')
         if from_fork:
-            lines += [
-                '',
-                refresh
-                + f'A maintainer starts it by adding the `{REFRESH_LABEL}` label to this pull request.',
-            ]
+            # Which also keeps a later push from being run unseen.
+            inputs = f"-f pr={pr['number']} -f sha={head_sha} -f run-id={run['id']}"
+            how = (
+                f'A maintainer who has reviewed the code at {sha} starts it with the command below, '
+                f'or with **Run workflow** on [its page]({page}), giving the same pull request, commit and run id. '
+                f'It runs that code with the write key of the baselines bucket.'
+            )
         else:
-            lines += [
-                '',
-                refresh
-                + 'It commits the new pins to the branch it runs on. '
-                + (
-                    f'A maintainer can start it by adding the `{REFRESH_LABEL}` label to this pull request, or with:'
-                    if pr
-                    else 'Start it with:'
-                ),
-                '```',
-                f"gh workflow run replay-uploads-refresh.yml --ref {run['head_branch']} -f run-id={run['id']}",
-                '```',
-            ]
+            inputs = f"--ref {run['head_branch']} -f run-id={run['id']}"
+            how = (
+                f'It commits the new pins to the branch. Start it with the command below, '
+                f'or with **Run workflow** on [its page]({page}): choose the branch `{run["head_branch"]}` and give the run id `{run["id"]}`.'
+            )
+        lines += [
+            '',
+            f'If every change is intended, re-record these baselines with the `Refresh uploaded replay baselines` workflow. {how}',
+            '```',
+            f'gh workflow run replay-uploads-refresh.yml --repo {ctx.repo} {inputs}',
+            '```',
+        ]
 
     body = '\n'.join(lines)
     logger.info(body)
@@ -693,7 +714,7 @@ def _read_moved_pins(path: Path) -> dict[str, dict]:
     "--pr",
     type=int,
     default=0,
-    help="The pull request whose report comment to update (0: none)",
+    help="The fork's pull request that was refreshed for (0: the branch itself, whose pull request is looked up)",
 )
 @argument("--run-id", required=True, help="Current GitHub Run ID")
 def apply_replay_uploads_refresh(ctx: CiContext, args):
@@ -712,7 +733,10 @@ def apply_replay_uploads_refresh(ctx: CiContext, args):
         return
 
     gh = _github_from_env()
-    pr = gh.get(f'repos/{ctx.repo}/pulls/{args.pr}') if args.pr else None
+    if args.pr:
+        pr = gh.get(f'repos/{ctx.repo}/pulls/{args.pr}')
+    else:
+        pr = _find_pr_for_branch(gh, ctx.repo, args.branch) if args.branch else None
 
     def comment(text: str):
         if not pr:
@@ -737,7 +761,11 @@ def apply_replay_uploads_refresh(ctx: CiContext, args):
             f'```\n'
             f'gh run download {int(args.run_id)} --repo {ctx.repo} --name replay-uploads-known-good --dir scripts\n'
             f'```\n'
-            f'Then a maintainer adds the `{RUN_LABEL}` label again to check them.'
+            f'Then a maintainer checks them, once they have reviewed that commit, with the command below '
+            f'or with **Run workflow** on [its page]({_workflow_page(ctx.repo, "replay-uploads-fork.yml")}):\n'
+            f'```\n'
+            f'gh workflow run replay-uploads-fork.yml --repo {ctx.repo} -f pr={pr["number"]} -f sha=<the new commit>\n'
+            f'```'
         )
         logger.info(f"Refreshed {what}; the pull request's branch is in a fork")
         return

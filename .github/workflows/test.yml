@@ -61,8 +61,8 @@ on:
         default: false
       # The commit to build and test (default: the one the workflow runs on),
       # and whether to run nothing but the uploaded replays. Both are for a
-      # fork's pull request (replay-uploads-fork.yml), whose workflow runs on
-      # the base branch.
+      # fork's pull request (replay-uploads-fork.yml), which is run on the base
+      # branch.
       ref:
         type: string
         default: ''
@@ -112,8 +112,6 @@ jobs:
       debug-info: true
       test-runner: true
       ref: ${{ inputs.ref }}
-      # A build of another commit must not become the branch's compiler cache.
-      cache: ${{ !inputs.ref }}
 
   test:
     needs: build
