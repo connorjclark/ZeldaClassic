@@ -59,7 +59,9 @@
 #   python scripts/replay_uploads.py --refresh_known_good [--only <key> ...]
 #
 # To rebuild the list from scratch, run the command below and commit the resulting
-# json. New and re-uploaded replays are added, and failing ones dropped. A pin also
+# json. New and re-uploaded replays are added, and failing ones dropped. A known
+# good replay that was not uploaded again is updated from its baseline, not from
+# the original, so that its baseline only changes when what it records does. A pin also
 # records how much of the replay was validated, so that everyone runs the same thing
 # after the player uploads a longer version; a replay whose newly uploaded part fails
 # falls back to its previous pin. No more than the first million frames of a replay
@@ -300,7 +302,18 @@ def prepare_and_get_replay_keys():
         if not copied_qst_path.exists():
             shutil.copyfile(qst_path, copied_qst_path)
 
+    # A known good replay starts from its pinned baseline, unless more of it
+    # was uploaded since. Made anew from the original it would differ from the
+    # baseline in when and with what version it was updated, if in nothing
+    # else, and so get a new baseline with every update of the list.
+    known_good = get_known_good_replays()
     for key in original_keys:
+        pin = known_good.get(key)
+        updated_path = get_replay_path(get_updated_key(key))
+        if pin and not updated_path.exists():
+            if get_replay_pin(key) == {'length': pin['length'], 'frames': pin['frames']}:
+                print(f'downloading baseline: {key}')
+                download_baseline(pin['baseline'], updated_path)
         init_updated_replay(key, None)
 
     return original_keys
