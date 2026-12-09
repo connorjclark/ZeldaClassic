@@ -12,6 +12,11 @@
 #include <iterator>
 #include <string>
 
+// DIAGNOSTIC ONLY
+void diag_watch_begin(const void* p, size_t size);
+void diag_watch_end();
+void diag_snap(const char* tag);
+
 // Several programs can share a config file: two copies of the player, the
 // launcher (which edits the other programs' configs), or a parallel test run.
 // A config is saved by writing a new file and moving it over the old one, so
@@ -120,6 +125,8 @@ TestResults test_config_unchanged_set([[maybe_unused]] bool verbose)
 			fmt::println("failed: {}", what);
 			tr.failed++;
 		}
+		fmt::println("[diag] check done: {} -> {}", what, ok ? "ok" : "FAILED");
+		fflush(stdout);
 	};
 
 	auto dir = std::filesystem::temp_directory_path() / "zc_config_unchanged_set_test";
@@ -143,14 +150,27 @@ TestResults test_config_unchanged_set([[maybe_unused]] bool verbose)
 	auto writes = [&](auto set) {
 		std::ofstream(cfg_path, std::ios::binary | std::ios::trunc)
 			<< "[section]\ntext = hello world\nnumber = 5\nHex=0x1F\n";
+		diag_snap("writes: wrote initial file");
 		set_config_file(cfg_path_str.c_str());
+		diag_snap("writes: after set_config_file");
 		set();
+		diag_snap("writes: after set");
 		put_marker();
+		diag_snap("writes: after put_marker");
 		flush_config_file();
-		return !has_marker();
+		diag_snap("writes: after flush_config_file");
+		bool r = !has_marker();
+		diag_snap("writes: after has_marker");
+		return r;
 	};
 
+	fmt::println("[diag] &tr={} &has_marker={} &put_marker={} &cfg_path={} &marker={}", (void*)&tr,
+		(void*)&has_marker, (void*)&put_marker, (void*)&cfg_path, (void*)&marker);
+	fflush(stdout);
+	diag_watch_begin(&has_marker, sizeof(has_marker));
+
 	push_config_state();
+	diag_snap("after push_config_state");
 
 	check("same string is not written", !writes([] { set_config_string("section", "text", "hello world"); }));
 	check("same int is not written", !writes([] { set_config_int("section", "number", 5); }));
@@ -187,6 +207,7 @@ TestResults test_config_unchanged_set([[maybe_unused]] bool verbose)
 	set_config_file(cfg_path_str.c_str());
 	pop_config_state();
 
+	diag_watch_end();
 	std::filesystem::remove_all(dir);
 	return tr;
 }

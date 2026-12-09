@@ -1,159 +1,59 @@
+# DIAGNOSTIC ONLY - trimmed to the one failing case: zplayer -test-zc on
+# Windows x64 Release, where test_config_unchanged_set crashes.
 name: CI
 
 on:
   push:
     branches-ignore:
       - 'compare-baseline-*'
-  pull_request:
 
 permissions:
   contents: read
 
 env:
   PYTHONUNBUFFERED: '1'
-  CCACHE_BASEDIR: ${{ github.workspace }}
-  CCACHE_DIR: ${{ github.workspace }}/.ccache
-  CCACHE_MAXSIZE: 800M
-  CCACHE_SLOPPINESS: time_macros
 
 jobs:
-  # Get the LFS cache ready. This avoids every shard of each environment downloads the LFS objects
-  # at the same time whenever any change, which is disastrous for quota.
   warm-lfs-cache:
     runs-on: ubuntu-latest
     steps:
       - name: git clone
         uses: connorjclark/action-cached-lfs-checkout@3ea4dc59b06f3baa8c01ba891fbfc2dbfdce5bc8
 
-  test:
+  build:
     needs: warm-lfs-cache
-    strategy:
-      matrix:
-        include:
-          - runs-on: windows-2022
-            arch: x64
-            compiler: msvc
-            # We currently can't show backtraces on crash for windows in CI, so no need for debug info yet.
-            config: Release
-          - runs-on: windows-2022
-            arch: win32
-            compiler: msvc
-            config: RelWithDebInfo
-            extra-args: --max_duration 60
-          - runs-on: windows-11-arm
-            arch: arm64
-            compiler: msvc
-            config: Release
-          - runs-on: macos-15-intel
-            arch: intel
-            compiler: clang
-            config: RelWithDebInfo
-          - runs-on: ubuntu-22.04
-            arch: x64
-            compiler: clang
-            config: RelWithDebInfo
-          - runs-on: ubuntu-22.04-arm
-            arch: aarch64
-            compiler: clang
-            config: RelWithDebInfo
-      fail-fast: false
-    uses: ./.github/workflows/test.yml
-    # What test.yml's replay jobs ask for, to find a compare baseline (a called
-    # workflow gets no more than its caller has).
-    permissions:
-      actions: read
-      contents: read
+    uses: ./.github/workflows/build.yml
     with:
-      runs-on: ${{ matrix.runs-on }}
-      arch: ${{ matrix.arch }}
-      compiler: ${{ matrix.compiler }}
-      config: ${{ matrix.config }}
-      extra-args: ${{ matrix.extra-args }} --prune_test_results
-      from-ci-workflow: true
+      runs-on: windows-2022
+      arch: x64
+      compiler: msvc
+      config: Release
 
-  web:
-    # Skipped in 2.55 release branch, not needed.
-    if: false
-    needs: warm-lfs-cache
-    runs-on: ubuntu-22.04
-
+  diag:
+    needs: build
+    runs-on: windows-2022
     steps:
-      - name: Install cmake
-        uses: jwlawson/actions-setup-cmake@0d6a7d60b009d01c9e7523be22153ff8f19460d3 # v2.2.0
+      - uses: actions/download-artifact@v6
         with:
-          cmake-version: '3.31.6'
-
-      - name: git clone
-        uses: connorjclark/action-cached-lfs-checkout@3ea4dc59b06f3baa8c01ba891fbfc2dbfdce5bc8
-        with:
-          fetch-depth: 0
-
-      - uses: mymindstorm/setup-emsdk@ab889da2abbcbb280f91ec4c215d3bb4f3a8f775 # v12
-        with:
-          version: "3.1.45"
-          actions-cache-folder: "emsdk-cache-${{ runner.os }}-${{ runner.arch }}"
-
-      - name: Install Node.js 18.x
-        uses: actions/setup-node@v3
-        with:
-          node-version: 18.x
-      # puppeteer caches Chrome in ~/.ccache/puppeteer, but only on npm install. Which means
-      # restored caches from actions/setup-node will never install Chrome.
-      - run: npm rm puppeteer && npm add puppeteer@21.1.1
-
-      - run: sudo apt-get update && sudo apt-get install ccache ninja-build libdumb1-dev flex bison
-
-      # Setup build cache via ccache.
-      - name: ccache cache files
-        uses: actions/cache@v5
-        with:
-          path: .ccache
-          key: web-ccache-${{ github.run_id }}
-          restore-keys: web-ccache-
-      - run: ccache -z
-
-      - run: |
-          git clone https://github.com/psi29a/unsf.git
-          cd unsf
-          cmake -S . -B build .
-          cmake --build build
-          echo "UNSF=$PWD/build/unsf-static" >> $GITHUB_ENV
-
-      - run: |
-          git config --global user.email "you@example.com"
-          git config --global user.name "Your Name"
-      - run: bash scripts/configure_emscripten.sh
-        env:
-          ZC_EMCC_CMAKE_EXTRA_FLAGS: -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-      - run: cmake --build build_emscripten --config Release -t web
-        env:
-          ZC_PACKAGE_REPLAYS: 1
-      - run: ccache -s
-
-      - run: sudo apt-get update && sudo apt-get install libopengl0 libglu1
-      - run: sudo apt-get install xvfb
-      - run: npm install
-        working-directory: web
-      - run: xvfb-run --auto-servernum npm run test -- --timeout 100000 || xvfb-run --auto-servernum npm run test -- --timeout 100000 || xvfb-run --auto-servernum npm run test -- --timeout 100000
-        working-directory: web
-      - run: pip install PyGithub==1.58.2 requests discord.py watchdog Pillow intervaltree cutie
-      # Run each replay for just ~15 seconds, but run all of classic_1st_lvl1.zplay
-      # - run: xvfb-run --auto-servernum python -Xutf8 tests/run_replay_tests.py --build_folder build_emscripten/Release --test_results_folder .tmp/test_results --max_duration 15 --max_duration classic_1st_lvl1.zplay=0 --test_results .tmp/test_results --ci web --retries 2
-      # TODO: restore the above, after web replay tests are less flaky / faster.
-      - run: xvfb-run --auto-servernum python -Xutf8 tests/run_replay_tests.py --build_folder build_emscripten/Release --test_results_folder .tmp/test_results --filter classic_1st_lvl1 --filter playground --test_results .tmp/test_results --ci web --retries 2
-
-      - run: BUILD_FOLDER=build_emscripten/Release xvfb-run --auto-servernum python -Xutf8 tests/test_zeditor.py
-      - run: BUILD_FOLDER=build_emscripten/Release xvfb-run --auto-servernum python -Xutf8 tests/test_zplayer.py
-
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: emscripten cmake
-          path: |
-            ${{ github.workspace }}/build_emscripten/CMakeFiles/CMakeOutput.log
-            ${{ github.workspace }}/build_emscripten/CMakeFiles/CMakeError.log
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: web test results
-          path: ${{ github.workspace }}/.tmp/test_results
+          name: ${{ needs.build.outputs.artifact-name }}
+          path: artifact
+      - name: Extract
+        shell: bash
+        run: |
+          mkdir zc
+          cd zc
+          7z x "../artifact/${{ needs.build.outputs.package-name }}" > /dev/null
+          ls
+      # Run a few times, to see if the crash (and where it lands) is stable.
+      - name: zplayer -test-zc (1)
+        shell: bash
+        continue-on-error: true
+        run: cd zc && ./zplayer.exe -test-zc -verbose; echo "exit code $?"
+      - name: zplayer -test-zc (2)
+        shell: bash
+        continue-on-error: true
+        run: cd zc && ./zplayer.exe -test-zc -verbose; echo "exit code $?"
+      - name: zplayer -test-zc (3)
+        shell: bash
+        continue-on-error: true
+        run: cd zc && ./zplayer.exe -test-zc -verbose; echo "exit code $?"
