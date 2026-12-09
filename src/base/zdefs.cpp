@@ -642,6 +642,53 @@ void set_al_clipboard(std::string const& clipboard)
 	al_set_clipboard_text(all_get_display(), clipboard.c_str());
 }
 
+// An invalid byte reads as U+DC80 + (byte - 0x80); see src/base/unicode_test.cpp.
+static bool is_invalid_utf8_byte(int c)
+{
+	return c >= 0xDC80 && c <= 0xDCFF;
+}
+
+std::string utf8_from_latin1(std::string const& s)
+{
+	int old_format = get_uformat();
+	set_uformat(U_UTF8);
+	std::string result;
+	char buf[8];
+	for (const char* p = s.c_str(); *p;)
+	{
+		const char* start = p;
+		int c = ugetxc(&p);
+		// Allegro also decodes sequences of up to 6 bytes, past the last Unicode character. usetc
+		// never returns for the biggest of those.
+		if (is_invalid_utf8_byte(c) || c < 0 || c > 0x10FFFF)
+		{
+			c = (unsigned char)*start;
+			p = start + 1;
+		}
+		result.append(buf, usetc(buf, c));
+	}
+	set_uformat(old_format);
+	return result;
+}
+
+std::string utf8_to_latin1(std::string const& s)
+{
+	int old_format = get_uformat();
+	set_uformat(U_UTF8);
+	std::string result;
+	for (const char* p = s.c_str(); *p;)
+	{
+		const char* start = p;
+		int c = ugetxc(&p);
+		if (c >= 0x80 && c <= 0xFF)
+			result += (char)c;
+		else
+			result.append(start, p - start);
+	}
+	set_uformat(old_format);
+	return result;
+}
+
 bool load_qr_hexstr(string hexstr)
 {
 	//Strings with '##' delimiting start/end of substring are valid
