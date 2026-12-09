@@ -4298,6 +4298,12 @@ int main(int argc, char **argv)
 			Z_error_fatal("Failed Init!");
 
 		bool verbose = used_switch(argc, argv, "-verbose") || used_switch(argc, argv, "-v");
+		// DIAGNOSTIC ONLY
+		if (std::getenv("ZC_DIAG_WATCH"))
+		{
+			extern void diag_arm();
+			diag_arm();
+		}
 		bool success = true;
 		if (!saves_test())
 		{

@@ -33,6 +33,14 @@ jobs:
     needs: build
     runs-on: windows-2022
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tests
+            scripts
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11.4'
       - uses: actions/download-artifact@v6
         with:
           name: ${{ needs.build.outputs.artifact-name }}
@@ -40,20 +48,26 @@ jobs:
       - name: Extract
         shell: bash
         run: |
-          mkdir zc
-          cd zc
+          mkdir zc-extracted
+          cd zc-extracted
           7z x "../artifact/${{ needs.build.outputs.package-name }}" > /dev/null
-          ls
-      # Run a few times, to see if the crash (and where it lands) is stable.
-      - name: zplayer -test-zc (1)
+      - name: direct, no watch
         shell: bash
         continue-on-error: true
-        run: cd zc && ./zplayer.exe -test-zc -verbose; echo "exit code $?"
-      - name: zplayer -test-zc (2)
+        run: cd zc-extracted && ./zplayer.exe -test-zc; echo "exit code $?"
+      - name: direct, ZC_DIAG_WATCH
         shell: bash
         continue-on-error: true
-        run: cd zc && ./zplayer.exe -test-zc -verbose; echo "exit code $?"
-      - name: zplayer -test-zc (3)
+        run: cd zc-extracted && ZC_DIAG_WATCH=1 ./zplayer.exe -test-zc; echo "exit code $?"
+      - name: harness, no watch
         shell: bash
         continue-on-error: true
-        run: cd zc && ./zplayer.exe -test-zc -verbose; echo "exit code $?"
+        run: BUILD_FOLDER="$PWD/zc-extracted" python -Xutf8 -m unittest tests.test_zplayer.TestZPlayer.test_zplayer
+      - name: harness, ZC_DIAG_WATCH
+        shell: bash
+        continue-on-error: true
+        run: ZC_DIAG_WATCH=1 BUILD_FOLDER="$PWD/zc-extracted" python -Xutf8 -m unittest tests.test_zplayer.TestZPlayer.test_zplayer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diag-build
+          path: zc-extracted/zplayer.exe

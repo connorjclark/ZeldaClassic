@@ -1,11 +1,19 @@
 // DIAGNOSTIC ONLY - not for merging.
 //
 // Finds what overwrites a stack slot in test_config_unchanged_set on Windows x64
-// Release. A hardware write watchpoint (debug registers, this thread only) reports
-// the instruction and backtrace of any user-mode write by this thread. If the
-// watched value changes with no report, the writer is another thread or the kernel.
+// Release, without changing that function's code (instrumenting it made the crash
+// go away). With ZC_DIAG_WATCH set:
+//
+// 1. A hardware execute breakpoint fires on the test's first instruction.
+// 2. From the entry rsp, two 8-byte write watchpoints are armed on the slot that
+//    holds the has_marker lambda (entry rsp - 0x258, from the test's prologue:
+//    5 pushes + sub rsp,0x270, lambda at rsp+0x40).
+// 3. Every user-mode write to the slot by this thread is logged with its rip and
+//    backtrace. The closure's own initialization is the expected first write.
+// 4. On the access violation, the slot contents and fault address are logged.
+//
+// If the slot changes with no logged write, the writer is another thread or the kernel.
 
-#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -19,11 +27,14 @@
 #include <windows.h>
 #include <tlhelp32.h>
 
-static const unsigned char* g_addr = nullptr;
-static size_t g_size = 0;
-static uint64_t g_last[2] = {};
+#include "test_runner/test_runner.h"
+
+extern TestResults test_config_unchanged_set(bool);
+
+static const DWORD64 SLOT_OFFSET_FROM_ENTRY = 0x258;
+
 static HANDLE g_main_thread = nullptr;
-static PVOID g_veh = nullptr;
+static DWORD64 g_slot = 0;
 static int g_hits = 0;
 
 static void print_addr(const char* prefix, const void* p)
@@ -44,8 +55,8 @@ static void print_addr(const char* prefix, const void* p)
 
 static void print_backtrace(const char* prefix)
 {
-	void* frames[32];
-	USHORT n = CaptureStackBackTrace(0, 32, frames, nullptr);
+	void* frames[16];
+	USHORT n = CaptureStackBackTrace(1, 16, frames, nullptr);
 	for (USHORT i = 0; i < n; i++)
 	{
 		char p[64];
@@ -79,107 +90,105 @@ static void print_threads()
 		print_addr(p, start);
 	}
 	CloseHandle(snap);
-	fflush(stdout);
+}
+
+static void print_slot(const char* what)
+{
+	unsigned long long v[2];
+	memcpy(v, (void*)g_slot, sizeof(v));
+	printf("[diag] %s: slot %p = %016llx %016llx\n", what, (void*)g_slot, v[0], v[1]);
 }
 
 static LONG CALLBACK veh(EXCEPTION_POINTERS* ep)
 {
-	if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !g_addr)
-		return EXCEPTION_CONTINUE_SEARCH;
-	DWORD64 dr6 = ep->ContextRecord->Dr6;
-	if (!(dr6 & 0x3))
-		return EXCEPTION_CONTINUE_SEARCH;
-	if (g_hits++ < 20)
+	auto code = ep->ExceptionRecord->ExceptionCode;
+	CONTEXT* ctx = ep->ContextRecord;
+
+	if (code == EXCEPTION_ACCESS_VIOLATION)
 	{
-		uint64_t now[2];
-		memcpy(now, g_addr, sizeof(now));
-		printf("[diag] WATCHPOINT HIT dr6=0x%llx value now %016llx %016llx\n", (unsigned long long)dr6,
-			(unsigned long long)now[0], (unsigned long long)now[1]);
-		print_addr("[diag]   writer rip ", (void*)ep->ContextRecord->Rip);
-		printf("[diag]   rsp=%p\n", (void*)ep->ContextRecord->Rsp);
-		print_backtrace("[diag]   ");
+		printf("[diag] ACCESS VIOLATION at rip ");
+		print_addr("", (void*)ctx->Rip);
+		printf("[diag]   %s address %p, rdx=%p rcx=%p rsp=%p\n",
+			ep->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
+			(void*)ep->ExceptionRecord->ExceptionInformation[1], (void*)ctx->Rdx, (void*)ctx->Rcx,
+			(void*)ctx->Rsp);
+		if (g_slot)
+			print_slot("at crash");
+		printf("[diag]   watchpoint writes logged: %d\n", g_hits);
+		print_threads();
 		fflush(stdout);
+		return EXCEPTION_CONTINUE_SEARCH;
 	}
-	ep->ContextRecord->Dr6 = 0;
-	return EXCEPTION_CONTINUE_EXECUTION;
+
+	if (code != EXCEPTION_SINGLE_STEP)
+		return EXCEPTION_CONTINUE_SEARCH;
+
+	DWORD64 dr6 = ctx->Dr6;
+	if (dr6 & 0x4)
+	{
+		// Execute breakpoint on the test's entry.
+		g_slot = ctx->Rsp - SLOT_OFFSET_FROM_ENTRY;
+		printf("[diag] entered test_config_unchanged_set, entry rsp=%p, watching slot %p\n", (void*)ctx->Rsp,
+			(void*)g_slot);
+		print_threads();
+		fflush(stdout);
+		ctx->Dr0 = g_slot;
+		ctx->Dr1 = g_slot + 8;
+		ctx->Dr2 = 0;
+		// Dr0, Dr1: write (RW=01), 8 bytes (LEN=10). Dr2 off.
+		ctx->Dr7 = (1ull << 0) | (1ull << 2) | (0x1ull << 16) | (0x2ull << 18) | (0x1ull << 20) | (0x2ull << 22);
+		ctx->Dr6 = 0;
+		ctx->EFlags |= 0x10000; // RF: resume without re-hitting the execute breakpoint
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
+	if (dr6 & 0x3)
+	{
+		if (g_hits++ < 40)
+		{
+			printf("[diag] WRITE #%d to slot (dr6=0x%llx) by rip ", g_hits, (unsigned long long)dr6);
+			print_addr("", (void*)ctx->Rip);
+			print_slot("  now");
+			if (g_hits > 6)
+				print_backtrace("[diag]     ");
+			fflush(stdout);
+		}
+		ctx->Dr6 = 0;
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-static void set_debug_regs(bool on)
+void diag_arm()
 {
-	struct Args { bool on; } args{on};
-	HANDLE t = CreateThread(nullptr, 0, [](LPVOID a) -> DWORD {
-		bool on = ((Args*)a)->on;
+	DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main_thread, 0, FALSE,
+		DUPLICATE_SAME_ACCESS);
+	AddVectoredExceptionHandler(1, veh);
+
+	void* target = (void*)&test_config_unchanged_set;
+	printf("[diag] arming execute breakpoint on test_config_unchanged_set at ");
+	print_addr("", target);
+	fflush(stdout);
+
+	HANDLE t = CreateThread(nullptr, 0, [](LPVOID target) -> DWORD {
 		SuspendThread(g_main_thread);
 		CONTEXT ctx = {};
 		ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
 		GetThreadContext(g_main_thread, &ctx);
-		if (on)
-		{
-			// Two 8-byte write watchpoints (R/W=01, LEN=10 means 8 bytes).
-			ctx.Dr0 = (DWORD64)g_addr;
-			ctx.Dr1 = (DWORD64)(g_addr + 8);
-			ctx.Dr7 = (1ull << 0) | (1ull << 2) | (0x1ull << 16) | (0x2ull << 18) | (0x1ull << 20) | (0x2ull << 22);
-		}
-		else
-		{
-			ctx.Dr0 = ctx.Dr1 = 0;
-			ctx.Dr7 = 0;
-		}
+		ctx.Dr2 = (DWORD64)target;
+		// Dr2: execute (RW=00), LEN=00.
+		ctx.Dr7 = (1ull << 4);
 		BOOL ok = SetThreadContext(g_main_thread, &ctx);
 		ResumeThread(g_main_thread);
-		printf("[diag] SetThreadContext(%s) -> %d\n", on ? "on" : "off", ok);
+		printf("[diag] SetThreadContext -> %d\n", ok);
 		fflush(stdout);
 		return 0;
-	}, &args, 0, nullptr);
+	}, target, 0, nullptr);
 	WaitForSingleObject(t, INFINITE);
 	CloseHandle(t);
 }
 
-void diag_watch_begin(const void* p, size_t size)
-{
-	g_addr = (const unsigned char*)p;
-	g_size = size;
-	memcpy(g_last, g_addr, sizeof(g_last));
-	DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main_thread, 0, FALSE,
-		DUPLICATE_SAME_ACCESS);
-	g_veh = AddVectoredExceptionHandler(1, veh);
-	printf("[diag] watching %p (%zu bytes) = %016llx %016llx\n", p, size, (unsigned long long)g_last[0],
-		(unsigned long long)g_last[1]);
-	print_threads();
-	set_debug_regs(true);
-}
-
-void diag_watch_end()
-{
-	if (!g_addr)
-		return;
-	set_debug_regs(false);
-	RemoveVectoredExceptionHandler(g_veh);
-	CloseHandle(g_main_thread);
-	g_addr = nullptr;
-}
-
-void diag_snap(const char* tag)
-{
-	if (!g_addr)
-		return;
-	uint64_t now[2];
-	memcpy(now, g_addr, sizeof(now));
-	bool changed = memcmp(now, g_last, sizeof(now)) != 0;
-	printf("[diag] %-40s %016llx %016llx%s\n", tag, (unsigned long long)now[0], (unsigned long long)now[1],
-		changed ? "   <== CHANGED" : "");
-	if (changed)
-	{
-		print_threads();
-		memcpy(g_last, now, sizeof(now));
-	}
-	fflush(stdout);
-}
-
 #else
 
-void diag_watch_begin(const void*, size_t) {}
-void diag_watch_end() {}
-void diag_snap(const char*) {}
+void diag_arm() {}
 
 #endif
