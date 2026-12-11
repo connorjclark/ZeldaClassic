@@ -1,0 +1,4 @@
+message	next	tile	cset	trans	font	x	y	w	h	sfx	adv_sfx	menu_move_sfx	menu_close_sfx	pos	vspace	hspace	flags	margin	portrait_tile	portrait_cset	portrait_x	portrait_y	portrait_tw	portrait_th	shadow_type	shadow_color	drawlayer	i_more_sprite	i_more_anchor	i_more_x	i_more_y	i_scroll_up_sprite	i_scroll_up_anchor	i_scroll_up_x	i_scroll_up_y	i_scroll_down_sprite	i_scroll_down_anchor	i_scroll_down_x	i_scroll_down_y	active_scroll_speed	passive_scroll_speed
+String 1.	0	237	0	1	0	24	32	208	40	18	0	18	0	1	0	0	0	8 8 0 8	0	0	0	0	1	1	0	0	6	43	9	136	64	-1	7	0	0	-1	7	0	0	1	1
+String 2.	0	237	0	1	0	24	32	208	40	18	0	18	0	2	0	0	0	8 8 0 8	0	0	0	0	1	1	0	0	6	43	9	136	64	-1	7	0	0	-1	7	0	0	1	1
+String 3.	0	237	0	1	0	24	32	208	40	18	0	18	0	3	0	0	0	8 8 0 8	0	0	0	0	1	1	0	0	6	43	9	136	64	-1	7	0	0	-1	7	0	0	1	1
