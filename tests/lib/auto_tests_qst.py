@@ -1,10 +1,10 @@
-# Generates tests/replays/playground/auto_tests.qst, the quest the auto tests (the scripts
-# in tests/scripts/playground/auto) run in. Neither it nor auto.zs is checked in.
+# Generates tests/replays/auto/auto_tests.qst, the quest the auto tests (the scripts
+# in tests/scripts/auto) run in. Neither it nor auto.zs is checked in.
 #
 # It is a new quest made from the classic quest template, as File > New makes one with its
 # default options, with:
-#   - the strings in tests/scripts/playground/auto_tests_strings.tsv
-#   - the scripts in tests/scripts/playground/auto_tests_quest.zs: every test (through the
+#   - the strings in tests/scripts/auto/auto_tests_strings.tsv
+#   - the scripts in tests/scripts/auto/auto_tests_quest.zs: every test (through the
 #     generated auto.zs), and a script that sets up the rest of what the tests need when
 #     the game starts
 # Generating it writes auto.zs, then has zeditor make the quest and compile its scripts.
@@ -38,23 +38,22 @@ sys.path.append(str(root_dir / 'scripts'))
 import run_target
 
 # Generated, and ignored by git.
-QST_PATH = root_dir / 'tests/replays/playground/auto_tests.qst'
+QST_PATH = root_dir / 'tests/replays/auto/auto_tests.qst'
 TEMPLATE_PATH = root_dir / 'resources/modules/classic/default.qst'
-SCRIPT_PATH = root_dir / 'tests/scripts/playground/auto_tests_quest.zs'
-STRINGS_PATH = root_dir / 'tests/scripts/playground/auto_tests_strings.tsv'
-AUTO_TESTS_DIR = root_dir / 'tests/scripts/playground/auto'
+SCRIPT_PATH = root_dir / 'tests/scripts/auto/auto_tests_quest.zs'
+STRINGS_PATH = root_dir / 'tests/scripts/auto/auto_tests_strings.tsv'
+AUTO_TESTS_DIR = root_dir / 'tests/scripts/auto'
 AUTO_ZS_PATH = AUTO_TESTS_DIR / 'auto.zs'
 INCLUDE_PATHS = [
     root_dir / 'resources/include',
     root_dir / 'resources/headers',
-    root_dir / 'tests/scripts/playground',
     root_dir / 'tests/scripts',
 ]
 # Every script the quest can include lives under these.
 SOURCE_DIRS = [
     root_dir / 'resources/include',
     root_dir / 'resources/headers',
-    root_dir / 'tests/scripts/playground',
+    AUTO_TESTS_DIR,
 ]
 SOURCE_SUFFIXES = {'.zs', '.zh', '.z', '.cfg'}
 STAMP_DIR = root_dir / '.tmp/auto_tests_qst'
@@ -66,7 +65,7 @@ def auto_test_paths() -> list[Path]:
     return sorted(
         path
         for path in AUTO_TESTS_DIR.rglob('*.zs')
-        if path.name not in ('test_runner.zs', 'auto.zs')
+        if path.name not in ('test_runner.zs', 'auto.zs', SCRIPT_PATH.name)
     )
 
 
@@ -384,7 +383,7 @@ if __name__ == '__main__':
     import argparse
 
     parser = argparse.ArgumentParser(
-        description='Generates tests/replays/playground/auto_tests.qst, the quest the '
+        description='Generates tests/replays/auto/auto_tests.qst, the quest the '
         'auto tests run in'
     )
     parser.add_argument('--build_folder', type=Path)

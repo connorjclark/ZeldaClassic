@@ -246,7 +246,7 @@ parser.add_argument(
 parser.add_argument(
     '--reuse_auto_tests_qst',
     action='store_true',
-    help='Play the existing tests/replays/playground/auto_tests.qst as is, instead of '
+    help='Play the existing tests/replays/auto/auto_tests.qst as is, instead of '
     'generating it with this build. For a baseline run with another build, which must '
     'play the same quest as the run it is compared against.',
 )
