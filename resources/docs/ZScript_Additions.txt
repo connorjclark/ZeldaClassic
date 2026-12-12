@@ -3629,6 +3629,11 @@ spritedata LoadSpriteData(int id);
 messagedata LoadMessageData(int id);
  * Loads an String Table Editor table data ref for ZQ Message String 'id', to a 'messagedata' typed pointer.
 
+messagedata CreateMessage();
+ * Adds a new, empty message string and returns it, with the same properties as a new
+ * string in the editor. It is not saved.
+ * Returns NULL if the quest already has as many strings as it can hold.
+
 shopdata LoadShopData(int shop);
  * Loads a Shop Editor table ref for an item shop with an ID of 'id' to a 'shopdata' typed pointer.
 	
@@ -6528,6 +6533,14 @@ void Set(int buffer[]);
 
 void Get(int buffer[]);
  * Copies the string value from the messagedata pointer, to the array buffer[].
+
+void CopyStyle(messagedata other);
+ * Copies the style of 'other' (frame, font, position, sound, portrait and so on) to this
+ * string. The text is not changed.
+
+int ID;
+ * Read-only.
+ * The ID of the message, ex: for use with Screen->Message().
 
 
 int buffer_str[80];
