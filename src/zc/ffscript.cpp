@@ -42066,7 +42066,7 @@ BITMAP* FFScript::GetScriptBitmap(int32_t id, bool skipError)
 		case rtBMP5:
 		case rtBMP6: //old system bitmaps (render targets)
 		{
-			return zscriptDrawingRenderTarget->GetBitmapPtr(id);
+			return zscriptDrawingRenderTarget->GetBitmapPtr(id - 10);
 		}
 		default: 
 		{
@@ -42348,7 +42348,7 @@ int32_t FFScript::do_getpixel()
 	const bool brokenOffset= ( (get_er(er_BITMAPOFFSET)!=0)
 		|| (get_qr(qr_BITMAPOFFSETFIX)!=0) );
 	
-	BITMAP *bitty = FFCore.GetScriptBitmap(ri->bitmapref-10);
+	BITMAP *bitty = FFCore.GetScriptBitmap(ri->bitmapref);
 	if(!bitty)
 	{
 		bitty = scrollbuf;
@@ -42386,8 +42386,8 @@ void FFScript::do_bmpcollision()
 	int32_t y = SH::read_stack(ri->sp + 2) / 10000;
 	int32_t checkCol = SH::read_stack(ri->sp + 1) / 10000;
 	int32_t maskCol = SH::read_stack(ri->sp + 0) / 10000;
-	BITMAP *checkbit = FFCore.GetScriptBitmap(bmpref-10, true);
-	BITMAP *maskbit = FFCore.GetScriptBitmap(maskbmpref-10, true);
+	BITMAP *checkbit = FFCore.GetScriptBitmap(bmpref, true);
+	BITMAP *maskbit = FFCore.GetScriptBitmap(maskbmpref, true);
 	if(!(checkbit && maskbit))
 	{
 		set_register(sarg1, -10000);
