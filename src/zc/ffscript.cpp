@@ -16565,7 +16565,8 @@ void set_register_slow(int32_t arg, int32_t value)
 				{
 					case 0: //b
 						Bwpn = itm;
-						game->items_off[itm] = 0;
+						if (itm > -1)
+							game->items_off[itm] = 0;
 						game->bwpn = 255;
 						game->forced_bwpn = itm;
 						directItemB = itm;
@@ -16573,7 +16574,8 @@ void set_register_slow(int32_t arg, int32_t value)
 					
 					case 1: //a
 						Awpn = itm;
-						game->items_off[itm] = 0;
+						if (itm > -1)
+							game->items_off[itm] = 0;
 						game->awpn = 255;
 						game->forced_awpn = itm;
 						directItemA = itm;
@@ -16581,7 +16583,8 @@ void set_register_slow(int32_t arg, int32_t value)
 					
 					case 2: //x
 						Xwpn = itm;
-						game->items_off[itm] = 0;
+						if (itm > -1)
+							game->items_off[itm] = 0;
 						game->xwpn = 255;
 						game->forced_xwpn = itm;
 						directItemX = itm;
@@ -16589,7 +16592,8 @@ void set_register_slow(int32_t arg, int32_t value)
 					
 					case 3: //y
 						Ywpn = itm;
-						game->items_off[itm] = 0;
+						if (itm > -1)
+							game->items_off[itm] = 0;
 						game->ywpn = 255;
 						game->forced_ywpn = itm;
 						directItemY = itm;
@@ -16598,13 +16602,14 @@ void set_register_slow(int32_t arg, int32_t value)
 			}
 			else if ( force == 1 )
 			{
-				if (game->item[itm])
+				if (game->get_item(itm))
 				{
 					switch(slot)
 					{
 						case 0: //b
 							Bwpn = itm;
-							game->items_off[itm] = 0;
+							if (itm > -1)
+								game->items_off[itm] = 0;
 							game->bwpn = 255;
 							game->forced_bwpn = itm;
 							directItemB = itm;
@@ -16612,7 +16617,8 @@ void set_register_slow(int32_t arg, int32_t value)
 						
 						case 1: //a
 							Awpn = itm;
-							game->items_off[itm] = 0;
+							if (itm > -1)
+								game->items_off[itm] = 0;
 							game->awpn = 255;
 							game->forced_awpn = itm;
 							directItemA = itm;
@@ -16620,7 +16626,8 @@ void set_register_slow(int32_t arg, int32_t value)
 						
 						case 2: //x
 							Xwpn = itm;
-							game->items_off[itm] = 0;
+							if (itm > -1)
+								game->items_off[itm] = 0;
 							game->xwpn = 255;
 							game->forced_xwpn = itm;
 							directItemX = itm;
@@ -16628,7 +16635,8 @@ void set_register_slow(int32_t arg, int32_t value)
 						
 						case 3: //y
 							Ywpn = itm;
-							game->items_off[itm] = 0;
+							if (itm > -1)
+								game->items_off[itm] = 0;
 							game->ywpn = 255;
 							game->forced_ywpn = itm;
 							directItemY = itm;
@@ -16642,7 +16650,8 @@ void set_register_slow(int32_t arg, int32_t value)
 				{
 					case 0: //b
 						Bwpn = itm;
-						game->items_off[itm] = 0;
+						if (itm > -1)
+							game->items_off[itm] = 0;
 						game->bwpn = 255;
 						game->forced_bwpn = itm;
 						directItemB = itm;
@@ -16652,7 +16661,8 @@ void set_register_slow(int32_t arg, int32_t value)
 						if (get_qr(qr_SELECTAWPN))
 						{
 							Awpn = itm;
-							game->items_off[itm] = 0;
+							if (itm > -1)
+								game->items_off[itm] = 0;
 							game->awpn = 255;
 							game->forced_awpn = itm;
 							directItemA = itm;
@@ -16661,7 +16671,8 @@ void set_register_slow(int32_t arg, int32_t value)
 					
 					case 2:  //x
 						Xwpn = itm;
-						game->items_off[itm] = 0;
+						if (itm > -1)
+							game->items_off[itm] = 0;
 						game->xwpn = 255;
 						game->forced_xwpn = itm;
 						directItemX = itm;
@@ -16669,7 +16680,8 @@ void set_register_slow(int32_t arg, int32_t value)
 					
 					case 3: //y
 						Ywpn = itm;
-						game->items_off[itm] = 0;
+						if (itm > -1)
+							game->items_off[itm] = 0;
 						game->ywpn = 255;
 						game->forced_ywpn = itm;
 						directItemY = itm;
@@ -16678,13 +16690,14 @@ void set_register_slow(int32_t arg, int32_t value)
 			}
 			else if ( force == 3 ) //Flag ITM_REQUIRE_INVENTORY + ITM_REQUIRE_SLOT_A_RULE
 			{
-				if ( game->item[itm] )
+				if ( game->get_item(itm) )
 				{
 					switch(slot)
 					{
 						case 0: //b
 							Bwpn = itm;
-							game->items_off[itm] = 0;
+							if (itm > -1)
+								game->items_off[itm] = 0;
 							game->bwpn = 255;
 							game->forced_bwpn = itm;
 							directItemB = itm;
@@ -16694,7 +16707,8 @@ void set_register_slow(int32_t arg, int32_t value)
 							if (get_qr(qr_SELECTAWPN))
 							{
 								Awpn = itm;
-								game->items_off[itm] = 0;
+								if (itm > -1)
+									game->items_off[itm] = 0;
 								game->awpn = 255;
 								game->forced_awpn = itm;
 								directItemA = itm;
@@ -16703,7 +16717,8 @@ void set_register_slow(int32_t arg, int32_t value)
 						
 						case 2: //x
 							Xwpn = itm;
-							game->items_off[itm] = 0;
+							if (itm > -1)
+								game->items_off[itm] = 0;
 							game->xwpn = 255;
 							game->forced_xwpn = itm;
 							directItemX = itm;
@@ -16711,7 +16726,8 @@ void set_register_slow(int32_t arg, int32_t value)
 						
 						case 3: //y
 							Ywpn = itm;
-							game->items_off[itm] = 0;
+							if (itm > -1)
+								game->items_off[itm] = 0;
 							game->ywpn = 255;
 							game->forced_ywpn = itm;
 							directItemY = itm;
