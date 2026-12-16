@@ -7750,6 +7750,9 @@ void weapon::doAutoRotate(bool dodir, bool doboth)
 void weapon::draw(BITMAP *dest)
 {
 	if(weapon_dying_frame) return;
+	// Exploding bombs and beam shards are drawn here, and skip sprite::draw, which emits the light.
+	// Emitting it a second time draws the same pixels.
+	handle_sprlighting();
 	if(fallclk || drownclk)
 	{
 		sprite::draw(dest);
