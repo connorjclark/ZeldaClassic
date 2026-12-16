@@ -39463,6 +39463,8 @@ j_command:
 			case LOADSAVPORTAL:
 			{
 				auto val = get_register(sarg1)/10000;
+				if(val == -1)
+					val = game->saved_mirror_portal.getUID();
 				savedportal* prt = checkSavedPortal(val,"Game->LoadSavedPortal");
 				ri->saveportalref = ri->d[rEXP1] = prt ? val : 0;
 				break;
