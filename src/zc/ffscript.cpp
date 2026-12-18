@@ -17466,18 +17466,7 @@ void set_register_slow(int32_t arg, int32_t value)
 		{
 			int32_t ruleid = vbound((ri->d[rINDEX]/10000),0,qr_MAX-1);
 			set_qr(ruleid, (value?true:false));
-			switch(ruleid)
-			{
-				case qr_LTTPWALK:
-					Hero.setDiagMove(value?1:0);
-					break;
-				case qr_LTTPCOLLISION:
-					Hero.setBigHitbox(value?1:0);
-					break;
-				case qr_ZS_NO_NEG_ARRAY:
-					can_neg_array = !value;
-					break;
-			}
+			apply_qr_rule(ruleid);
 		}
 		break;
 		
