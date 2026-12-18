@@ -219,10 +219,6 @@ static AccessorTable NPCDataTable[] =
 	{ "SetWeaponSprite",            0,          ZTID_VOID,   -1,                        0,  { ZTID_NPCDATA, ZTID_FLOAT, ZTID_FLOAT },{} },
 //	two inputs, no return
 
-	{ "SetScriptDefense",           0,          ZTID_VOID,   -1,                        0,  { ZTID_NPCDATA, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT },{} },
-	{ "SetDefense",                 0,          ZTID_VOID,   -1,                        0,  { ZTID_NPCDATA, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT },{} },
-	{ "SetSizeFlag",                0,          ZTID_VOID,   -1,                        0,  { ZTID_NPCDATA, ZTID_FLOAT, ZTID_FLOAT, ZTID_BOOL },{} },
-	{ "SetAttribute",               0,          ZTID_VOID,   -1,                        0,  { ZTID_NPCDATA, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT },{} },
 //}
 	
 	{ "",                           0,          ZTID_VOID,   -1,                        0,  {},{} }
@@ -370,78 +366,6 @@ void NPCDataSymbols::generateCode()
 	}
 	
 	
-	//three inputs, no return
-	
-	//void SetScriptDefense(NPCData, int32_t,int32_t,int32_t)
-	{
-		Function* function = getFunction("SetScriptDefense");
-		int32_t label = function->getLabel();
-		vector<shared_ptr<Opcode>> code;
-		//pop off the params
-		addOpcode2 (code, new OPopRegister(new VarArgument(SFTEMP)));
-		LABELBACK(label);
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX2)));
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX)));
-		//pop pointer, and ignore it
-		POPREF();
-		addOpcode2 (code, new OSetRegister(new VarArgument(SETNPCDATASCRIPTDEF), new VarArgument(SFTEMP)));
-		RETURN();
-		function->giveCode(code);
-	}
-	//three inputs, no return
-	
-	//void SetDefense(NPCData, int32_t,int32_t,int32_t)
-	{
-		Function* function = getFunction("SetDefense");
-		int32_t label = function->getLabel();
-		vector<shared_ptr<Opcode>> code;
-		//pop off the params
-		addOpcode2 (code, new OPopRegister(new VarArgument(SFTEMP)));
-		LABELBACK(label);
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX2)));
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX)));
-		//pop pointer, and ignore it
-		POPREF();
-		addOpcode2 (code, new OSetRegister(new VarArgument(SETNPCDATADEFENSE), new VarArgument(SFTEMP)));
-		RETURN();
-		function->giveCode(code);
-	}
-	//three inputs, no return
-	
-	//void SetSizeFlag(NPCData, int32_t,int32_t,int32_t)
-	{
-		Function* function = getFunction("SetSizeFlag");
-		int32_t label = function->getLabel();
-		vector<shared_ptr<Opcode>> code;
-		//pop off the params
-		addOpcode2 (code, new OPopRegister(new VarArgument(SFTEMP)));
-		LABELBACK(label);
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX2)));
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX)));
-		//pop pointer, and ignore it
-		POPREF();
-		addOpcode2 (code, new OSetRegister(new VarArgument(SETNPCDATASIZEFLAG), new VarArgument(SFTEMP)));
-		RETURN();
-		function->giveCode(code);
-	}
-	//three inputs, no return
-	
-	//void SetAttribute(NPCData, int32_t,int32_t,int32_t)
-	{
-		Function* function = getFunction("SetAttribute");
-		int32_t label = function->getLabel();
-		vector<shared_ptr<Opcode>> code;
-		//pop off the params
-		addOpcode2 (code, new OPopRegister(new VarArgument(SFTEMP)));
-		LABELBACK(label);
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX2)));
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX)));
-		//pop pointer, and ignore it
-		POPREF();
-		addOpcode2 (code, new OSetRegister(new VarArgument(SETNPCDATAATTRIBUTE), new VarArgument(SFTEMP)));
-		RETURN();
-		function->giveCode(code);
-	}
 	//GetFlags(NPCData, int32_t)
 	{
 		Function* function = getFunction("GetFlags");
