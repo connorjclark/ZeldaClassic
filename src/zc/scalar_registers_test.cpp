@@ -5,6 +5,7 @@
 //
 // Run with `zplayer -test-zc <tests dir>`.
 
+#include "base/qrs.h"
 #include "base/zdefs.h"
 #include "gamedata.h"
 #include "test_runner/test_runner.h"
@@ -82,6 +83,48 @@ void test_set_item_slot(Checker& c)
 	game = old_game;
 }
 
+// Game->FFRules[]: some rules are copied elsewhere when a game starts, and setting one must
+// update that copy too, or the change does nothing.
+void test_ffrules_apply(Checker& c)
+{
+	const int wipe_rules[] = {qr_COOLSCROLL, qr_OVALWIPE, qr_TRIANGLEWIPE, qr_SMASWIPE, qr_FADEBLACKWIPE};
+	bool old_wipe_rules[5];
+	for (int i = 0; i < 5; i++)
+		old_wipe_rules[i] = get_qr(wipe_rules[i]);
+	bool old_bszelda = get_qr(qr_BSZELDA);
+	auto old_coolscroll = COOLSCROLL;
+	auto old_bsz = BSZ;
+
+	auto set_rule = [](int rule, bool value) {
+		ri->d[rINDEX] = rule * 10000;
+		set_register(FFRULE, value ? 10000 : 0);
+	};
+
+	for (int rule : wipe_rules)
+		set_rule(rule, false);
+	c.expect_eq<int>(COOLSCROLL, 0, "FFRules turns off every wipe");
+
+	set_rule(qr_TRIANGLEWIPE, true);
+	c.expect_eq<int>(COOLSCROLL, 4, "FFRules turns on the triangle wipe");
+
+	set_rule(qr_FADEBLACKWIPE, true);
+	c.expect_eq<int>(COOLSCROLL, 4 | 16, "FFRules adds the fade to black wipe");
+
+	set_rule(qr_TRIANGLEWIPE, false);
+	c.expect_eq<int>(COOLSCROLL, 16, "FFRules turns off the triangle wipe");
+
+	set_rule(qr_BSZELDA, true);
+	c.expect_eq<bool>(BSZ, true, "FFRules turns on BS-Zelda animation");
+	set_rule(qr_BSZELDA, false);
+	c.expect_eq<bool>(BSZ, false, "FFRules turns off BS-Zelda animation");
+
+	for (int i = 0; i < 5; i++)
+		set_qr(wipe_rules[i], old_wipe_rules[i]);
+	set_qr(qr_BSZELDA, old_bszelda);
+	COOLSCROLL = old_coolscroll;
+	BSZ = old_bsz;
+}
+
 } // end namespace
 
 TestResults test_scalar_registers([[maybe_unused]] bool verbose)
@@ -93,6 +136,7 @@ TestResults test_scalar_registers([[maybe_unused]] bool verbose)
 	ri = &test_ri;
 
 	test_set_item_slot(c);
+	test_ffrules_apply(c);
 
 	ri = old_ri;
 
