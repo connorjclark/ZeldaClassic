@@ -7684,11 +7684,11 @@ int HitSFX;
 
 int DrawXOffset;
  * The horizontal draw offset of the enemy. 
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_DRAW_X_OFFSET for this to function.
 	
 int DrawYOffset;
  * The vertical draw offset of the enemy. 
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_DRAW_Y_OFFSET for this to function.
 
 int TotalDrawYOffset;
  * READ-ONLY
@@ -7698,35 +7698,35 @@ int TotalDrawYOffset;
 	
 int DrawZOffset;
  * The depth draw offset of the enemy. 
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_DRAW_Z_OFFSET for this to function.
 	
 int HitXOffset;
  * The horizontal hitbox offset of the enemy. 
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_HIT_X_OFFSET for this to function.
 
 int HitYOffset;
  * The vertical hitbox offset of the enemy. 
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_HIT_Y_OFFSET for this to function.
 
 int HitWidth;
  * The hitbox width (X component), in pixels, for the enemy.
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_HIT_WIDTH for this to function.
 
 int HitHeight;
  * The hitbox height (Y component), in pixels, for the enemy. 
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_HIT_HEIGHT for this to function.
 
 int HitZHeight;
  * The hitbox height (Z component), in pixels, for the enemy. 
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_HIT_Z_HEIGHT for this to function.
 	
 int TileWidth;
  * The drawn width (X component) of the enemy in increments of one tile.
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_TILEWIDTH for this to function.
 	
 int TileHeight;
  * The drawn height (Y component) of the enemy in increments of one tile.
- * Note: SizeFlag[??] must be enabled for this to function.
+ * Note: SizeFlags must include SZFLAG_TILEHEIGHT for this to function.
 	
 int WeaponSprite;
  * The sprite used to draw the enemy weapon.
@@ -7734,9 +7734,9 @@ int WeaponSprite;
 int Defense[42];
  * The defense categories for the enemy.
 
-int SizeFlag[2];
+int SizeFlags;
  * A set of flags that determine if the values for the Enemy Editor 'Size' tab
- * 	are rendered by the engine.
+ * 	are rendered by the engine. Use the SZFLAG_ constants to access.
 
 int Attributes[32];
  * The 'Misc. Attributes' of the enemy; now 32 of these; and datatype-insensitive.
