@@ -259,9 +259,7 @@ static AccessorTable gameTable[] =
 	
 	{ "getReadKey[]",               0,          ZTID_BOOL,   READKEY,             FL_DEPR,  { ZTID_GAME, ZTID_FLOAT },{},0,"Use 'Input->KeyPress[]' instead!" },
 	{ "GetScreenEnemy",             0,         ZTID_FLOAT,   -1,                  FL_DEPR,  { ZTID_GAME, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT },{},0,"Use 'mapdata->' vars instead!" },
-	{ "SetScreenEnemy",             0,          ZTID_VOID,   -1,                  FL_DEPR,  { ZTID_GAME, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT },{},0,"Use 'mapdata->' vars instead!" },
 	{ "GetScreenDoor",              0,         ZTID_FLOAT,   -1,                  FL_DEPR,  { ZTID_GAME, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT },{},0,"Use 'mapdata->' vars instead!" },
-	{ "SetScreenDoor",              0,          ZTID_VOID,   -1,                  FL_DEPR,  { ZTID_GAME, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT },{},0,"Use 'mapdata->' vars instead!" },
 	
 	{ "SetScreenGuy",               0,          ZTID_VOID,   -1,                  FL_DEPR,  { ZTID_GAME, ZTID_FLOAT, ZTID_FLOAT, ZTID_FLOAT },{},0,"Use 'mapdata->' vars instead!" },
 	{ "GetScreenGuy",               0,         ZTID_FLOAT,   -1,                  FL_DEPR,  { ZTID_GAME, ZTID_FLOAT, ZTID_FLOAT },{},0,"Use 'mapdata->' vars instead!" },
@@ -1843,40 +1841,6 @@ void GameSymbols::generateCode()
 		//pop pointer, and ignore it
 		POPREF();
 		addOpcode2 (code, new OGetScreenDoor(new VarArgument(EXP1)));
-		RETURN();
-		function->giveCode(code);
-	}
-	//void SetScreenEnemy(int32_t,int32_t,int32_t,int32_t)
-	{
-		Function* function = getFunction("SetScreenEnemy");
-		int32_t label = function->getLabel();
-		vector<shared_ptr<Opcode>> code;
-		//pop off the params
-		addOpcode2 (code, new OPopRegister(new VarArgument(EXP2)));
-		LABELBACK(label);
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX)));
-		addOpcode2 (code, new OPopRegister(new VarArgument(EXP1)));
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX2)));
-		//pop pointer, and ignore it
-		POPREF();
-		addOpcode2 (code, new OSetRegister(new VarArgument(SETSCREENENEMY), new VarArgument(EXP2)));
-		RETURN();
-		function->giveCode(code);
-	}
-	//void SetScreenDoor(int32_t,int32_t,int32_t,int32_t)
-	{
-		Function* function = getFunction("SetScreenDoor");
-		int32_t label = function->getLabel();
-		vector<shared_ptr<Opcode>> code;
-		//pop off the params
-		addOpcode2 (code, new OPopRegister(new VarArgument(EXP2)));
-		LABELBACK(label);
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX)));
-		addOpcode2 (code, new OPopRegister(new VarArgument(EXP1)));
-		addOpcode2 (code, new OPopRegister(new VarArgument(INDEX2)));
-		//pop pointer, and ignore it
-		POPREF();
-		addOpcode2 (code, new OSetRegister(new VarArgument(SETSCREENDOOR), new VarArgument(EXP2)));
 		RETURN();
 		function->giveCode(code);
 	}
