@@ -827,7 +827,7 @@ target_link_libraries(zcbase PUBLIC zconsolelogger)
 FetchContent_Declare(
 	gme_external
 	GIT_REPOSITORY https://github.com/libgme/game-music-emu
-	GIT_TAG        8238afd9503a59ffcec0e2685584d5ce819ad7c6
+	GIT_TAG        e5088858f504c200a65b798fa9553dabff089458 # 0.6.6
 	PATCH_COMMAND  git restore . && git apply ${CMAKE_SOURCE_DIR}/third_party/gme.patch
 	EXCLUDE_FROM_ALL
 )
@@ -842,6 +842,7 @@ else()
 	set(GME_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 	set(GME_BUILD_STATIC ON CACHE BOOL "" FORCE)
 endif()
+set(USE_GME_SP2 OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(gme_external)
 # gme_shared or gme_static.
 get_target_property(GME_TARGET gme::gme ALIASED_TARGET)
