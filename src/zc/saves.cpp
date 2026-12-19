@@ -29,6 +29,11 @@
 #include <iterator>
 #include <fmt/format.h>
 
+#ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
+#endif
+
 namespace fs = std::filesystem;
 
 #ifdef __EMSCRIPTEN__
@@ -1509,7 +1514,13 @@ static bool write_save(save_t* save, std::string& err)
 		return false;
 	}
 
-	pack_fclose(f);
+	// The last of the file is written when it is closed.
+	if (pack_fclose(f))
+	{
+		delete_file(tmp_filename.c_str());
+		err = "Failed to finish writing the save file";
+		return false;
+	}
 
 	// Move existing save to backup folder.
 	auto backup_folder_path = get_backup_folder_path() / save->path.stem();
@@ -2802,6 +2813,64 @@ bool saves_test()
 			return false;
 		}
 	}
+
+#ifndef _WIN32
+	// When the disk refuses a write (here a file size limit stands in for a full disk),
+	// saving should fail and leave the existing save alone. Once with a small
+	// save, which only reaches the disk when the file is closed, and once with big global
+	// arrays, which reach it while they are written.
+	for (bool big : {false, true})
+	{
+		auto old_cwd = fs::current_path();
+		auto dir = fs::temp_directory_path() / "zc_saves_test_write_error";
+		fs::remove_all(dir);
+		fs::create_directories(dir / "saves");
+		fs::current_path(dir);
+		std::ofstream("saves/save.sav", std::ios::binary) << "old save";
+
+		gamedata* g = new gamedata();
+		if (big)
+		{
+			g->globalRAM.resize(1);
+			g->globalRAM[0].Resize(100000);
+			for (int i = 0; i < 100000; i++)
+				g->globalRAM[0][i] = i * 7919;
+		}
+
+		save_t s;
+		s.game = g;
+		s.header = &g->header;
+		s.path = "saves/save.sav";
+		s.write_to_disk = true;
+
+		struct rlimit old_limit;
+		getrlimit(RLIMIT_FSIZE, &old_limit);
+		struct rlimit limit = old_limit;
+		limit.rlim_cur = 64;
+		auto old_handler = signal(SIGXFSZ, SIG_IGN);
+		setrlimit(RLIMIT_FSIZE, &limit);
+		std::string write_err;
+		bool wrote = write_save(&s, write_err);
+		setrlimit(RLIMIT_FSIZE, &old_limit);
+		signal(SIGXFSZ, old_handler);
+
+		std::ifstream in("saves/save.sav", std::ios::binary);
+		std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		in.close();
+
+		s.game = nullptr;
+		s.header = nullptr;
+		delete g;
+		fs::current_path(old_cwd);
+		fs::remove_all(dir);
+
+		if (wrote || contents != "old save")
+		{
+			printf("failed write error test (big: %d): wrote %d, err: %s, old save kept: %d\n", big, wrote, write_err.c_str(), contents == "old save");
+			return false;
+		}
+	}
+#endif
 
 	return true;
 }
