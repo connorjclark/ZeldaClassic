@@ -1506,19 +1506,28 @@ static bool write_save(save_t* save, std::string& err)
 		return false;
 	}
 
+	// Say why the disk refused a write (ex: it is full), when it did.
+	auto reason = [](int error) {
+		return error ? fmt::format(" ({})", std::generic_category().message(error)) : "";
+	};
+
+	*allegro_errno = 0;
 	if (int ret = write_save(f, save); ret)
 	{
+		int write_errno = pack_ferror(f) ? *allegro_errno : 0;
 		pack_fclose(f);
 		delete_file(tmp_filename.c_str());
-		err = fmt::format("Failed to save file in write_save, code: {}", ret);
+		err = fmt::format("Failed to save file in write_save, code: {}{}", ret, reason(write_errno));
 		return false;
 	}
 
 	// The last of the file is written when it is closed.
+	*allegro_errno = 0;
 	if (pack_fclose(f))
 	{
+		int close_errno = *allegro_errno;
 		delete_file(tmp_filename.c_str());
-		err = "Failed to finish writing the save file";
+		err = fmt::format("Failed to finish writing the save file{}", reason(close_errno));
 		return false;
 	}
 
@@ -1530,7 +1539,7 @@ static bool write_save(save_t* save, std::string& err)
 	fs::rename(tmp_filename.c_str(), save->path, ec);
 	if (ec)
 	{
-		err = fmt::format("Error saving: %s\n", ec.message());
+		err = fmt::format("Error saving: {}", ec.message());
 		return false;
 	}
 
@@ -2127,6 +2136,7 @@ bool saves_write()
 
 	if (!success)
 	{
+		Z_error("Error writing saves: %s\n", err.c_str());
 		enter_sys_pal();
 		InfoDialog("Error writing saves", fmt::format("Error: {}", err)).show();
 		exit_sys_pal();
@@ -2816,7 +2826,7 @@ bool saves_test()
 
 #ifndef _WIN32
 	// When the disk refuses a write (here a file size limit stands in for a full disk),
-	// saving should fail and leave the existing save alone. Once with a small
+	// saving should fail and say why, and leave the existing save alone. Once with a small
 	// save, which only reaches the disk when the file is closed, and once with big global
 	// arrays, which reach it while they are written.
 	for (bool big : {false, true})
@@ -2864,7 +2874,8 @@ bool saves_test()
 		fs::current_path(old_cwd);
 		fs::remove_all(dir);
 
-		if (wrote || contents != "old save")
+		std::string reason = std::generic_category().message(EFBIG);
+		if (wrote || write_err.find(reason) == std::string::npos || contents != "old save")
 		{
 			printf("failed write error test (big: %d): wrote %d, err: %s, old save kept: %d\n", big, wrote, write_err.c_str(), contents == "old save");
 			return false;
