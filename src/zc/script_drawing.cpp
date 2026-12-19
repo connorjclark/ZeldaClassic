@@ -10812,6 +10812,10 @@ void do_bmpdrawlayerciflagr(BITMAP *bmp, int32_t *sdci, int32_t xoffset, int32_t
 // do primitives
 ////////////////////////////////////////////////////////
 
+// Set by run_pending_offscreen_script_draws, to run only the draws to offscreen bitmaps that
+// haven't run yet.
+static bool run_only_pending_offscreen;
+
 void do_primitives(BITMAP *targetBitmap, int32_t type, mapscr* theScreen, int32_t xoff, int32_t yoff)
 {
 	color_map = &trans_table2;
@@ -10858,6 +10862,9 @@ void do_primitives(BITMAP *targetBitmap, int32_t type, mapscr* theScreen, int32_
 
 		if (sdci[1] != type_mul_10000)
 			continue;
+		if (run_only_pending_offscreen && (command.ran || !command.writes_offscreen_bitmap))
+			continue;
+		command.ran = true;
 
 		DrawOrigin draw_origin = command.draw_origin;
 
@@ -11188,6 +11195,27 @@ void CScriptDrawingCommands::Clear()
 	
 	draw_container.Clear();
 }
+
+void CScriptDrawingCommands::RemoveDraws(bool offscreen)
+{
+	auto begin = commands.begin();
+	auto end = begin + count;
+	auto kept_end = std::remove_if(begin, end, [&](const value_type& command) {
+		return command.writes_offscreen_bitmap == offscreen;
+	});
+	std::fill(kept_end, end, value_type{});
+	count = kept_end - begin;
+
+	dirty_layers.clear();
+	for (int32_t i = 0; i < count; i++)
+		mark_dirty(commands[i][1] / 10000);
+
+	// The kept commands may point into the draw container (strings, vectors), so only
+	// reset it if nothing was kept.
+	if (!count)
+		draw_container.Clear();
+}
+
 CScriptDrawingCommands* CScriptDrawingCommands::pop_commands()
 {
 	CScriptDrawingCommands* ret = new CScriptDrawingCommands();
@@ -11229,4 +11257,36 @@ void do_script_draws(BITMAP *targetBitmap, mapscr* theScreen, int32_t xoff, int3
 	do_primitives(targetBitmap, 5, theScreen, xoff, yoff);
 	do_primitives(targetBitmap, 6, theScreen, xoff, yoff);
 	if(!hideLayer7) do_primitives(targetBitmap, 7, theScreen, xoff, yoff);
+}
+
+void run_pending_offscreen_script_draws()
+{
+	bool pending = false;
+	for (int32_t i = 0; i < script_drawing_commands.Count() && !pending; i++)
+		pending = script_drawing_commands[i].writes_offscreen_bitmap && !script_drawing_commands[i].ran;
+
+	// Nothing to run is the usual case, and it may be that no screen is loaded yet.
+	if (pending)
+	{
+		run_only_pending_offscreen = true;
+		do_script_draws(framebuf, tmpscr, 0, playing_field_offset);
+		// The special layers (SPLAYER_*) run as the frame draws what they are named for, so run
+		// them here too. A copy, as running draws can change the set.
+		auto layers = script_drawing_commands.DirtyLayers();
+		for (int layer : layers)
+		{
+			// do_script_draws ran these.
+			if (layer >= -7 && layer <= 7)
+				continue;
+			do_primitives(framebuf, layer, tmpscr, 0, playing_field_offset);
+		}
+		run_only_pending_offscreen = false;
+	}
+	script_drawing_commands.RemoveDraws(/*offscreen=*/true);
+}
+
+void flush_offscreen_script_draws()
+{
+	run_pending_offscreen_script_draws();
+	script_drawing_commands.Clear();
 }
