@@ -27,7 +27,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #ifndef _WIN32
 #include <csignal>
@@ -140,6 +142,80 @@ static bool move_to_folder(fs::path path, fs::path dir, std::string& err, std::s
 	em_sync_fs();
 #endif
 	return true;
+}
+
+// How many old copies of each save file to keep in the backup folder. Negative means no limit.
+static int get_backup_limit()
+{
+	return zc_get_config("zeldadx", "save_backups", 10);
+}
+
+// Finds the backups of a save in its backup folder, and the number each one was given
+// (ex: "my-save-backup-007.sav" is 7), sorted from oldest to newest.
+static std::vector<std::pair<int, fs::path>> find_backups(const fs::path& dir, const std::string& prefix)
+{
+	std::vector<std::pair<int, fs::path>> backups;
+	std::error_code ec;
+	for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+	{
+		auto& path = it->path();
+		if (path.extension() != ".sav")
+			continue;
+
+		std::string stem = path.stem().string();
+		if (!stem.starts_with(prefix) || stem.size() == prefix.size())
+			continue;
+
+		std::string number = stem.substr(prefix.size());
+		if (number.size() > 9 || !std::all_of(number.begin(), number.end(), ::isdigit))
+			continue;
+
+		backups.emplace_back(std::stoi(number), path);
+	}
+	std::sort(backups.begin(), backups.end());
+	return backups;
+}
+
+// Moves a save file into its backup folder, numbered after the newest backup already there.
+static void backup_save(const fs::path& save_path)
+{
+	std::error_code ec;
+	if (!fs::exists(save_path, ec))
+		return;
+
+	auto dir = get_backup_folder_path() / save_path.stem();
+	std::string prefix = save_path.stem().string() + "-backup-";
+	fs::create_directories(dir, ec);
+	if (ec)
+	{
+		Z_error("Error making save backup folder: %s\n", ec.message().c_str());
+		return;
+	}
+
+	auto backups = find_backups(dir, prefix);
+	int number = backups.empty() ? 1 : backups.back().first + 1;
+	auto dest = dir / fmt::format("{}{:03}{}", prefix, number, save_path.extension().string());
+	fs::rename(save_path, dest, ec);
+	if (ec)
+		Z_error("Error backing up save: %s\n", ec.message().c_str());
+}
+
+// Deletes the oldest backups of a save, until no more than `limit` are left.
+static void prune_backups(const fs::path& save_path, int limit)
+{
+	if (limit < 0)
+		return;
+
+	auto dir = get_backup_folder_path() / save_path.stem();
+	std::string prefix = save_path.stem().string() + "-backup-";
+	auto backups = find_backups(dir, prefix);
+	for (size_t i = 0; i + limit < backups.size(); i++)
+	{
+		std::error_code ec;
+		fs::remove(backups[i].second, ec);
+		if (ec)
+			Z_error("Error deleting old save backup: %s\n", ec.message().c_str());
+	}
 }
 
 static fs::path create_path_for_new_save(gamedata_header* header)
@@ -1484,7 +1560,8 @@ static int32_t write_save(PACKFILE* f, save_t* save)
 	return 0;
 }
 
-static bool write_save(save_t* save, std::string& err)
+// backup_limit: how many old copies of the save to keep, instead of the config's.
+static bool write_save(save_t* save, std::string& err, std::optional<int> backup_limit = std::nullopt)
 {
 	if (!save->write_to_disk)
 		return true;
@@ -1532,8 +1609,7 @@ static bool write_save(save_t* save, std::string& err)
 	}
 
 	// Move existing save to backup folder.
-	auto backup_folder_path = get_backup_folder_path() / save->path.stem();
-	move_to_folder(save->path, backup_folder_path, err, save->path.stem().string() + "-backup", true);
+	backup_save(save->path);
 
 	std::error_code ec;
 	fs::rename(tmp_filename.c_str(), save->path, ec);
@@ -1542,6 +1618,9 @@ static bool write_save(save_t* save, std::string& err)
 		err = fmt::format("Error saving: {}", ec.message());
 		return false;
 	}
+
+	// Only now that the new save is in place, delete the backups past the limit.
+	prune_backups(save->path, backup_limit.value_or(get_backup_limit()));
 
 #ifdef __EMSCRIPTEN__
 	em_sync_fs();
@@ -2820,6 +2899,58 @@ bool saves_test()
 		if (!wrote || loaded || load_err.find("newer version") == std::string::npos)
 		{
 			printf("failed too-new save test: wrote %d, loaded %d, err: %s\n", wrote, loaded, load_err.c_str());
+			return false;
+		}
+	}
+
+	// Saving moves the old save into the backup folder, numbered after the newest backup
+	// there, and then deletes the oldest backups past the limit.
+	{
+		auto old_cwd = fs::current_path();
+		auto dir = fs::temp_directory_path() / "zc_saves_test_backups";
+		fs::remove_all(dir);
+		fs::create_directories(dir / "saves/backup/save");
+		fs::current_path(dir);
+		for (int i = 1; i <= 12; i++)
+			std::ofstream(fmt::format("saves/backup/save/save-backup-{:03}.sav", i), std::ios::binary) << "old backup";
+		std::ofstream("saves/backup/save/unrelated.txt", std::ios::binary) << "keep me";
+		std::ofstream("saves/save.sav", std::ios::binary) << "old save";
+
+		auto list_backups = [] {
+			std::vector<std::string> names;
+			for (auto& entry : fs::directory_iterator("saves/backup/save"))
+				names.push_back(entry.path().filename().string());
+			std::sort(names.begin(), names.end());
+			return names;
+		};
+
+		save_t s;
+		s.game = game;
+		s.header = &game->header;
+		s.path = "saves/save.sav";
+		s.write_to_disk = true;
+		std::string write_err;
+		bool wrote = write_save(&s, write_err, 3);
+		auto after_first = list_backups();
+		std::ifstream in("saves/backup/save/save-backup-013.sav", std::ios::binary);
+		std::string newest((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		in.close();
+		wrote = wrote && write_save(&s, write_err, 0);
+		auto after_second = list_backups();
+		bool save_exists = fs::exists("saves/save.sav");
+		s.game = nullptr;
+		s.header = nullptr;
+
+		fs::current_path(old_cwd);
+		fs::remove_all(dir);
+
+		std::vector<std::string> expected_first = {"save-backup-011.sav", "save-backup-012.sav", "save-backup-013.sav", "unrelated.txt"};
+		std::vector<std::string> expected_second = {"unrelated.txt"};
+		if (!wrote || after_first != expected_first || newest != "old save" || after_second != expected_second || !save_exists)
+		{
+			printf("failed save backup test: wrote %d, err: %s, first: %s, second: %s, newest: %s\n",
+				wrote, write_err.c_str(), fmt::format("{}", fmt::join(after_first, ",")).c_str(),
+				fmt::format("{}", fmt::join(after_second, ",")).c_str(), newest.c_str());
 			return false;
 		}
 	}
