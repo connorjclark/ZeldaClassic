@@ -168,6 +168,14 @@ void do_effectflags(mapscr* layer,int32_t x, int32_t y, int32_t tempscreen);
 void do_trigger_prox_ranges(mapscr* layer,int32_t x, int32_t y, int32_t tempscreen);
 void do_primitives(BITMAP *bmp, int32_t type, mapscr *layer, int32_t x, int32_t y);
 void do_script_draws(BITMAP *bmp, mapscr *layer, int32_t x, int32_t y, bool hideLayer7 = false);
+// Runs the queued draws that write to an offscreen bitmap and haven't run yet, on every layer, then
+// removes every draw that writes to an offscreen bitmap from the queue. For a warp, when what
+// draws the frame the draws were queued on may not run them all (ex: it doesn't draw the Hero,
+// whose special layers then don't run), or the frame is never drawn.
+void run_pending_offscreen_script_draws();
+// As run_pending_offscreen_script_draws, then empties the queue. For when what follows may draw
+// the queue any number of times.
+void flush_offscreen_script_draws();
 void calc_darkroom_combos(bool scrolling = false);
 void draw_screen(mapscr* this_screen, bool showhero=true, bool runGeneric = false);
 void put_door(BITMAP *dest,int32_t t,int32_t pos,int32_t side,int32_t type,bool redraw,bool even_walls=false);
