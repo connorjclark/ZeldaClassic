@@ -30,32 +30,17 @@ jobs:
     strategy:
       matrix:
         include:
+          # tmp: full page heap, so a write to freed memory crashes right at the write.
           - runs-on: windows-2022
             arch: x64
             compiler: msvc
-            # We currently can't show backtraces on crash for windows in CI, so no need for debug info yet.
             config: Release
+            extra-args: --filter auto/
           - runs-on: windows-2022
-            arch: win32
-            compiler: msvc
-            config: RelWithDebInfo
-            extra-args: --max_duration 60
-          - runs-on: windows-11-arm
-            arch: arm64
-            compiler: msvc
-            config: Release
-          - runs-on: macos-15-intel
-            arch: intel
-            compiler: clang
-            config: RelWithDebInfo
-          - runs-on: ubuntu-22.04
             arch: x64
-            compiler: clang
+            compiler: msvc
             config: RelWithDebInfo
-          - runs-on: ubuntu-22.04-arm
-            arch: aarch64
-            compiler: clang
-            config: RelWithDebInfo
+            extra-args: --filter auto/
       fail-fast: false
     uses: ./.github/workflows/test.yml
     # What test.yml's replay jobs ask for, to find a compare baseline (a called

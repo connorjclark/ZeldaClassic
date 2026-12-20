@@ -405,6 +405,24 @@ int jit_run_script(JittedScriptHandle *jitted_script)
 {
 	extern int32_t(*stack)[MAX_STACK_SIZE];
 
+	// tmp: where the buffers the compiled code touches are, to match a crash's address to one.
+	{
+		static const void* last[4];
+		const void* now[4] = {jitted_script, jitted_script->ri, *stack, game};
+		if (memcmp(last, now, sizeof(now)))
+		{
+			memcpy(last, now, sizeof(now));
+			auto range = [](const char* name, const void* p, size_t size) {
+				al_trace("jit-bufs:   %s [%p, %p)\n", name, p, (const char*)p + size);
+			};
+			al_trace("jit-bufs: %s %d %s\n", ScriptTypeToString(jitted_script->script->id.type), jitted_script->script->id.index, jitted_script->script->meta.script_name.c_str());
+			range("handle", jitted_script, sizeof(*jitted_script));
+			range("ri", jitted_script->ri, sizeof(*jitted_script->ri));
+			range("stack", *stack, sizeof(*stack));
+			range("global_d", game->global_d, sizeof(game->global_d));
+		}
+	}
+
 	return jitted_script->fn(
 		jitted_script->ri->d, game->global_d,
 		*stack, &jitted_script->ri->sp,

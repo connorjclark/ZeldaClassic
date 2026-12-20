@@ -109,6 +109,17 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install libopengl0 libglu1 lldb libpulse0
         if: ${{ contains(inputs.runs-on, 'ubuntu') }}
 
+      # tmp: what `gflags /p /enable zplayer.exe /full` sets.
+      - name: Turn on full page heap for zplayer
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\zplayer.exe'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name GlobalFlag -PropertyType DWord -Value 0x02000000 -Force | Out-Null
+          New-ItemProperty -Path $key -Name PageHeapFlags -PropertyType DWord -Value 0x3 -Force | Out-Null
+          Get-ItemProperty -Path $key
+
       # Note: Uses JIT by default, except for win32.
       - name: Run replay tests
         # EXTRA_ARGS is read with bash syntax; Windows defaults to PowerShell.
