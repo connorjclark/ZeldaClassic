@@ -20,7 +20,12 @@ struct CompilationState
 	size_t size;
 	x86::Gp vRetVal;
 	x86::Gp vSwitchKey;
+	x86::Gp vCallStackRetIndex;
 	Label L_End;
+	// Exits without storing the script's state, for after the interpreter stopped the script: the
+	// interpreter keeps that state itself, and stopping a script can free it (ex: a generic
+	// script's engine data, which holds its refInfo and stack).
+	Label L_EndInterpreted;
 	// Registers for the compiled function parameters.
 	x86::Gp ptrRegisters;
 	x86::Gp ptrGlobalRegisters;
@@ -314,6 +319,7 @@ static void compile_command(CompilationState& state, x86::Compiler &cc, script_d
 {
 	cc.mov(x86::ptr_32(state.ptrPc), i);
 	cc.mov(x86::ptr_32(state.ptrStackIndex), vStackIndex);
+	cc.mov(x86::ptr_32(state.ptrCallStackRetIndex), state.vCallStackRetIndex);
 
 	InvokeNode *invokeNode;
 	cc.invoke(&invokeNode, run_script_int, FuncSignatureT<int32_t, bool, int32_t>(CallConvId::kHost));
@@ -326,7 +332,7 @@ static void compile_command(CompilationState& state, x86::Compiler &cc, script_d
 	// keep running a script that has exited.
 	invokeNode->setRet(0, state.vRetVal);
 	cc.cmp(state.vRetVal, RUNSCRIPT_OK);
-	cc.jne(state.L_End);
+	cc.jne(state.L_EndInterpreted);
 }
 
 // Runs the command at pc (and the rest of the script) in the interpreter. Used
@@ -336,13 +342,14 @@ static void run_command_interpreted(CompilationState& state, x86::Compiler &cc, 
 {
 	cc.mov(x86::ptr_32(state.ptrPc), pc);
 	cc.mov(x86::ptr_32(state.ptrStackIndex), vStackIndex);
+	cc.mov(x86::ptr_32(state.ptrCallStackRetIndex), state.vCallStackRetIndex);
 	cc.mov(x86::ptr_32(state.ptrWaitIndex), 0);
 	InvokeNode *invokeNode;
 	cc.invoke(&invokeNode, run_script_int, FuncSignatureT<int32_t, bool, int32_t>(CallConvId::kHost));
 	invokeNode->setArg(0, true);
 	invokeNode->setArg(1, 1);
 	invokeNode->setRet(0, state.vRetVal);
-	cc.jmp(state.L_End);
+	cc.jmp(state.L_EndInterpreted);
 }
 
 // Modifies the stack pointer, checking that the result stays in bounds. sp may
@@ -610,6 +617,7 @@ JittedFunction jit_compile_script(script_data *script)
 
 	x86::Gp vCallStackRetIndex = cc.newUInt32("call_stack_ret_index");
 	cc.mov(vCallStackRetIndex, x86::ptr_32(state.ptrCallStackRetIndex));
+	state.vCallStackRetIndex = vCallStackRetIndex;
 
 	// Scripts yield on calls to WaitX, which means the function
 	// this returns needs to take a parameter that represents which WaitX to jump to on re-entry.
@@ -623,6 +631,7 @@ JittedFunction jit_compile_script(script_data *script)
 	Label L_Table = cc.newLabel();
 	Label L_Start = cc.newLabel();
 	state.L_End = cc.newLabel();
+	state.L_EndInterpreted = cc.newLabel();
 	JumpAnnotation *annotation = cc.newJumpAnnotation();
 	annotation->addLabel(L_Start);
 	for (size_t i = 0; i < size; i++)
@@ -1409,6 +1418,7 @@ JittedFunction jit_compile_script(script_data *script)
 		cc.setInlineComment("persist call stack ret pointer");
 	cc.mov(x86::ptr_32(state.ptrCallStackRetIndex), vCallStackRetIndex);
 
+	cc.bind(state.L_EndInterpreted);
 	cc.ret(state.vRetVal);
 	cc.endFunc();
 
