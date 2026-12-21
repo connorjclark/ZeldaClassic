@@ -1128,9 +1128,16 @@ for result in test_results.runs[-1]:
             print(title.center(length, '='))
             print('=' * length)
             print()
-            # Print just the last few lines.
+            # Print just the last few lines, but all of a crash backtrace (see
+            # src/base/crash_backtrace.cpp), which lists every thread.
             num_lines = 50
             lines = path.read_bytes().splitlines(keepends=True)
+            crash_start = next(
+                (i for i, line in enumerate(lines) if line.startswith(b'crashed: ')),
+                None,
+            )
+            if crash_start is not None:
+                num_lines = max(num_lines, len(lines) - crash_start)
             if len(lines) > num_lines:
                 sys.stdout.buffer.write(b'[...]\n')
             sys.stdout.buffer.write(b''.join(lines[-num_lines:]))

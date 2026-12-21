@@ -175,8 +175,19 @@ class ReplayTestResults:
                         'utf-8', errors='backslashreplace'
                     ).splitlines()
                     if lines:
-                        # Fits a whole backtrace (up to 64 frames).
+                        # Fits a whole backtrace (up to 64 frames), and all of one from
+                        # src/base/crash_backtrace.cpp, which lists every thread.
                         num_lines = 80
+                        crash_start = next(
+                            (
+                                i
+                                for i, line in enumerate(lines)
+                                if line.startswith('crashed: ')
+                            ),
+                            None,
+                        )
+                        if crash_start is not None:
+                            num_lines = max(num_lines, len(lines) - crash_start)
                         failing_str += '\nstderr:\n'
                         if len(lines) > num_lines:
                             failing_str += '[...]\n'
