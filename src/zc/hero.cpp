@@ -24682,6 +24682,81 @@ void HeroClass::checkspecial2(int32_t *ls)
 				}
 			}
 		}
+
+		// In sideview, the Hero stands on top of the ground instead of in it, so also step on the
+		// ground just below their feet: solid combos, sideview platforms, and the tops of sideview
+		// ladders.
+		bool sideview_ground = isSideViewHero() && !isSwimming() && !getOnSideviewLadder();
+		int32_t feet_y = ty + 16;
+		// If not lined up with the combo grid, the Hero is standing inside of a combo (such as one
+		// that is only solid in its bottom half). That was handled above for 'Step-> (Sensitive)'.
+		// 'Step->' doesn't trigger there, as the combo above would need to be a step combo too.
+		if (sideview_ground && ty % 16 == 0)
+		{
+			// The Hero only stands on platforms from above, see on_sideview_solid_oldpos.
+			bool on_platforms = fall >= 0 && !platform_fallthrough();
+			auto is_ground = [&](int32_t gx, int32_t gy) {
+				// The Hero stands on the solid object (such as a solid FFC), not the combo behind it.
+				// Solid FFCs with step triggers are handled below.
+				if (collide_object(gx, gy, 0.0001_zf, 0.0001_zf))
+					return false;
+				return _walkflag(gx, gy, 1) || (on_platforms && checkSVLadderPlatform(gx, gy));
+			};
+			// The positions in the row of pixels from x1 to x2 just below the Hero's feet (with
+			// only_ground, just those where some of that row is ground).
+			auto getFeetPoses = [&](int32_t x1, int32_t x2, bool only_ground) {
+				std::set<int32_t> feet_poses;
+				// Solidity is per 8x8 quarter of a combo, so check x1 and then the start of each quarter.
+				for (int32_t x = x1; x <= x2; x = (x & ~7) + 8)
+				{
+					int32_t pos = COMBOPOS_B(x, feet_y);
+					if (pos >= 0 && (!only_ground || is_ground(x, feet_y)))
+						feet_poses.insert(pos);
+				}
+				return feet_poses;
+			};
+			auto feetStepPoses = getFeetPoses(tx + 4, tx + 11, true);
+			auto feetSensPoses = getFeetPoses(tx, tx + 15, true);
+			// As above, 'Step->' needs the Hero to be fully on step combos.
+			bool feet_on_steps = feetStepPoses.size() == getFeetPoses(tx + 4, tx + 11, false).size();
+			for (auto pos : feetStepPoses)
+			{
+				bool foundStep = false;
+				for (auto lyr = 0; lyr < 7 && !foundStep; ++lyr)
+				{
+					if (combobuf[FFCore.tempScreens[lyr]->data[pos]].triggerflags[0] & (combotriggerSTEP|combotriggerSTEPSENS))
+						foundStep = true;
+				}
+				if (!foundStep)
+					feet_on_steps = false;
+			}
+			std::set<std::pair<int32_t, int32_t>> stepped;
+			if (feet_on_steps)
+			{
+				for (auto pos : feetStepPoses)
+				{
+					for (auto lyr = 0; lyr < 7; ++lyr)
+					{
+						if (combobuf[FFCore.tempScreens[lyr]->data[pos]].triggerflags[0] & combotriggerSTEP)
+						{
+							do_trigger_combo(lyr, pos);
+							stepped.insert({lyr, pos}); // don't trigger this layer/pos again
+						}
+					}
+				}
+			}
+			for (auto pos : feetSensPoses)
+			{
+				for (auto lyr = 0; lyr < 7; ++lyr)
+				{
+					if (stepped.contains({lyr, pos}))
+						continue;
+					if (combobuf[FFCore.tempScreens[lyr]->data[pos]].triggerflags[0] & combotriggerSTEPSENS)
+						do_trigger_combo(lyr, pos);
+				}
+			}
+		}
+
 		word c = tmpscr->numFFC();
 		for(word i=0; i<c; i++)
 		{
@@ -24695,6 +24770,8 @@ void HeroClass::checkspecial2(int32_t *ls)
 						found = true;
 					}
 				}
+				if (sideview_ground && (tmpscr->ffcs[i].flags & ffSOLID) && ffcIsAt(i, xPoses[xch], feet_y))
+					found = true;
 			}
 			if (found)
 			{
