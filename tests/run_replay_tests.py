@@ -83,6 +83,7 @@ from replays import (
     configure_estimate_multiplier,
     estimate_fps,
     load_replays,
+    read_log_tail,
     run_replays,
 )
 from run_test_workflow import (
@@ -1128,12 +1129,7 @@ for result in test_results.runs[-1]:
             print(title.center(length, '='))
             print('=' * length)
             print()
-            # Print just the last few lines.
-            num_lines = 50
-            lines = path.read_bytes().splitlines(keepends=True)
-            if len(lines) > num_lines:
-                sys.stdout.buffer.write(b'[...]\n')
-            sys.stdout.buffer.write(b''.join(lines[-num_lines:]))
+            sys.stdout.buffer.write(read_log_tail(path, 50))
 
         print_nicely('STDERR', run_dir / 'stderr.txt')
         print_nicely('STDOUT', run_dir / 'stdout.txt')
