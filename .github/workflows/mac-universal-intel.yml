@@ -1,0 +1,20 @@
+# Temporary: checks that the universal mac app can be built on an Intel runner.
+name: Mac universal (Intel runner)
+
+on:
+  push:
+    branches:
+      - mac-universal-intel
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      runs-on: macos-15-intel
+      arch: universal
+      compiler: clang
+      config: RelWithDebInfo
+      cache: false
