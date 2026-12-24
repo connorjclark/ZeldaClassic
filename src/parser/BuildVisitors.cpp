@@ -1405,8 +1405,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 				Opcode* lastop = optarg->back().get();
 				if (OSetRegister* tmp = dynamic_cast<OSetRegister*>(lastop))
 				{
-					VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-					if (destreg->ID == EXP1)
+					VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+					if (destreg && destreg->ID == EXP1)
 					{
 						Argument* arg = tmp->getSecondArgument()->clone();
 						optarg->pop_back();
@@ -1416,8 +1416,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 				}
 				else if (OSetImmediate* tmp = dynamic_cast<OSetImmediate*>(lastop))
 				{
-					VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-					if (destreg->ID == EXP1)
+					VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+					if (destreg && destreg->ID == EXP1)
 					{
 						Argument* arg = tmp->getSecondArgument()->clone();
 						optarg->pop_back();
@@ -1445,8 +1445,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 					Opcode* lastop = optarg->back().get();
 					if(OSetRegister* tmp = dynamic_cast<OSetRegister*>(lastop))
 					{
-						VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-						if(destreg->ID == EXP1)
+						VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+						if(destreg && destreg->ID == EXP1)
 						{
 							Argument* arg = tmp->getSecondArgument()->clone();
 							optarg->pop_back();
@@ -1456,8 +1456,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 					}
 					else if(OSetImmediate* tmp = dynamic_cast<OSetImmediate*>(lastop))
 					{
-						VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-						if(destreg->ID == EXP1)
+						VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+						if(destreg && destreg->ID == EXP1)
 						{
 							Argument* arg = tmp->getSecondArgument()->clone();
 							optarg->pop_back();
@@ -1490,14 +1490,15 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 			Opcode* lastop = optarg->back().get();
 			if(OPushRegister* tmp = dynamic_cast<OPushRegister*>(lastop))
 			{
-				VarArgument const* arg = static_cast<VarArgument*>(tmp->getArgument());
-				if(arg->ID == destreg->ID) //Same register!
+				// Not a register if this is a global variable, whose ID is the number of the variable.
+				VarArgument const* arg = dynamic_cast<VarArgument*>(tmp->getArgument());
+				if(arg && arg->ID == destreg->ID) //Same register!
 				{
 					optarg->pop_back();
 				}
 				else //Different register
 				{
-					Argument* a = arg->clone();
+					Argument* a = tmp->getArgument()->clone();
 					optarg->pop_back();
 					addOpcode(new OSetRegister(destreg->clone(), a));
 				}
@@ -1574,8 +1575,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 					Opcode* lastop = optarg->back().get();
 					if(OSetRegister* tmp = dynamic_cast<OSetRegister*>(lastop))
 					{
-						VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-						if(destreg->ID == EXP1)
+						VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+						if(destreg && destreg->ID == EXP1)
 						{
 							Argument* arg = tmp->getSecondArgument()->clone();
 							optarg->pop_back();
@@ -1585,8 +1586,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 					}
 					else if(OSetImmediate* tmp = dynamic_cast<OSetImmediate*>(lastop))
 					{
-						VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-						if(destreg->ID == EXP1)
+						VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+						if(destreg && destreg->ID == EXP1)
 						{
 							Argument* arg = tmp->getSecondArgument()->clone();
 							optarg->pop_back();
@@ -1626,8 +1627,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 				Opcode* lastop = optarg->back().get();
 				if(OSetRegister* tmp = dynamic_cast<OSetRegister*>(lastop))
 				{
-					VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-					if(destreg->ID == EXP1)
+					VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+					if(destreg && destreg->ID == EXP1)
 					{
 						Argument* arg = tmp->getSecondArgument()->clone();
 						optarg->pop_back();
@@ -1637,8 +1638,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 				}
 				else if(OSetImmediate* tmp = dynamic_cast<OSetImmediate*>(lastop))
 				{
-					VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-					if(destreg->ID == EXP1)
+					VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+					if(destreg && destreg->ID == EXP1)
 					{
 						Argument* arg = tmp->getSecondArgument()->clone();
 						optarg->pop_back();
@@ -1729,8 +1730,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 					Opcode* lastop = optarg->back().get();
 					if(OSetRegister* tmp = dynamic_cast<OSetRegister*>(lastop))
 					{
-						VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-						if(destreg->ID == EXP1)
+						VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+						if(destreg && destreg->ID == EXP1)
 						{
 							Argument* arg = tmp->getSecondArgument()->clone();
 							optarg->pop_back();
@@ -1740,8 +1741,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 					}
 					else if(OSetImmediate* tmp = dynamic_cast<OSetImmediate*>(lastop))
 					{
-						VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-						if(destreg->ID == EXP1)
+						VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+						if(destreg && destreg->ID == EXP1)
 						{
 							Argument* arg = tmp->getSecondArgument()->clone();
 							optarg->pop_back();
@@ -1792,8 +1793,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 				Opcode* lastop = optarg->back().get();
 				if(OSetRegister* tmp = dynamic_cast<OSetRegister*>(lastop))
 				{
-					VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-					if(destreg->ID == EXP1)
+					VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+					if(destreg && destreg->ID == EXP1)
 					{
 						Argument* arg = tmp->getSecondArgument()->clone();
 						optarg->pop_back();
@@ -1803,8 +1804,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 				}
 				else if(OSetImmediate* tmp = dynamic_cast<OSetImmediate*>(lastop))
 				{
-					VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-					if(destreg->ID == EXP1)
+					VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+					if(destreg && destreg->ID == EXP1)
 					{
 						Argument* arg = tmp->getSecondArgument()->clone();
 						optarg->pop_back();
@@ -1842,8 +1843,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 						Opcode* lastop = optarg->back().get();
 						if(OSetRegister* tmp = dynamic_cast<OSetRegister*>(lastop))
 						{
-							VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-							if(destreg->ID == EXP1)
+							VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+							if(destreg && destreg->ID == EXP1)
 							{
 								Argument* arg = tmp->getSecondArgument()->clone();
 								optarg->pop_back();
@@ -1853,8 +1854,8 @@ void BuildOpcodes::caseExprCall(ASTExprCall& host, void* param)
 						}
 						else if(OSetImmediate* tmp = dynamic_cast<OSetImmediate*>(lastop))
 						{
-							VarArgument* destreg = static_cast<VarArgument*>(tmp->getFirstArgument());
-							if(destreg->ID == EXP1)
+							VarArgument* destreg = dynamic_cast<VarArgument*>(tmp->getFirstArgument());
+							if(destreg && destreg->ID == EXP1)
 							{
 								Argument* arg = tmp->getSecondArgument()->clone();
 								optarg->pop_back();
