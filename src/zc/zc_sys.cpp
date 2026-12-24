@@ -6627,14 +6627,19 @@ void updateShowBottomPixels()
 
 		destroy_bitmap(framebuf);
 		destroy_bitmap(presentbuf);
-		destroy_bitmap(script_menu_buf);
-		destroy_bitmap(f6_menu_buf);
 
 		framebuf = new_framebuf;
 		presentbuf = create_bitmap_ex(8, 256, target_bitmap_height);
 		clear_bitmap(presentbuf);
-		script_menu_buf = create_bitmap_ex(8, 256, target_bitmap_height);
-		f6_menu_buf = create_bitmap_ex(8, 256, target_bitmap_height);
+		// A script can get here while its menu is open, so keep what the menu is drawn over.
+		for (BITMAP** menu_buf : {&script_menu_buf, &f6_menu_buf})
+		{
+			BITMAP* new_menu_buf = create_bitmap_ex(8, 256, target_bitmap_height);
+			clear_bitmap(new_menu_buf);
+			blit(*menu_buf, new_menu_buf, 0, 0, 0, 0, new_menu_buf->w, new_menu_buf->h);
+			destroy_bitmap(*menu_buf);
+			*menu_buf = new_menu_buf;
+		}
 
 		rti_game.a4_bitmap = presentbuf;
 		rti_game.set_size(framebuf->w, framebuf->h);
