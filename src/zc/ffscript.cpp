@@ -2084,15 +2084,20 @@ void FFScript::runGenericPassiveEngine(int32_t scrtm)
 		if(!scr.doscript()) continue;
 		if(!genericscripts[q]->valid()) continue;
 		if(scr.waitevent) continue;
+		// Suspended in a command that runs the generic scripts, like Screen->ZapOut(). Running it
+		// again would start that command again, without end.
+		if(scr.run_depth > 0) continue;
 		if(!init && (scr.waituntil > scrtm || (!scr.wait_atleast && scr.waituntil != scrtm)))
 			continue;
 		
 		//Run the script!
 		ZScriptVersion::RunScript(ScriptType::Generic, q, q);
 	}
-	if(init || genscript_timing >= SCR_TIMING_END_FRAME)
+	// Go on from the timing that just ran. A script may have changed genscript_timing by calling a
+	// command that runs the generic scripts, and the rest of this frame's timings would run again.
+	if(init || scrtm >= SCR_TIMING_END_FRAME)
 		genscript_timing = SCR_TIMING_START_FRAME;
-	else ++genscript_timing;
+	else genscript_timing = scrtm + 1;
 }
 
 void FFScript::initZScriptDMapScripts()
@@ -36524,6 +36529,10 @@ int32_t run_script(ScriptType type, const word script, const int32_t i)
 		runtime_script_debug_handle->print("\n");
 	}
 
+	user_genscript* genscr = type == ScriptType::Generic ? &user_scripts[script] : nullptr;
+	if (genscr)
+		genscr->run_depth++;
+
 	int32_t result;
 	if (jitted_script)
 	{
@@ -36543,6 +36552,9 @@ int32_t run_script(ScriptType type, const word script, const int32_t i)
 	{
 		result = run_script_int(false, 0);
 	}
+
+	if (genscr)
+		genscr->run_depth--;
 
 	if (replay_is_active() && replay_get_meta_bool("debug_script_state"))
 	{
@@ -42601,12 +42613,22 @@ int32_t FFScript::whichlayer(int32_t scr)
 	return -1;
 }
 
-void FFScript::do_zapout()
+// Runs a screen effect that runs the generic scripts up to the end of the frame, then puts their
+// timing back, or the engine would run this frame's earlier timings again. Not for generic scripts:
+// after an effect, waiting for the current timing must wait for the next frame, and
+// runGenericPassiveEngine moves the timing on when they are done.
+template <typename T>
+static void run_script_screen_effect(T effect)
 {
-	zapout();
+	int32_t timing = genscript_timing;
+	bool restore = curScriptType != ScriptType::Generic;
+	effect();
+	if (restore)
+		genscript_timing = timing;
 }
 
-void FFScript::do_zapin(){ zapin(); }
+void FFScript::do_zapout() { run_script_screen_effect(zapout); }
+void FFScript::do_zapin() { run_script_screen_effect(zapin); }
 
 void FFScript::do_openscreen() { openscreen(); }
 void FFScript::do_closescreen() { closescreen(); }
@@ -42630,8 +42652,8 @@ void FFScript::do_closescreenshape()
 	}
 	closescreen(shape);
 }
-void FFScript::do_wavyin() { wavyin(); }
-void FFScript::do_wavyout() { wavyout(false); }
+void FFScript::do_wavyin() { run_script_screen_effect(wavyin); }
+void FFScript::do_wavyout() { run_script_screen_effect([]{ wavyout(false); }); }
 
 
 void FFScript::do_triggersecret(const bool v)
