@@ -135,6 +135,10 @@ Hero Scripts
 	used to either allow your script to do a custom menu after the engine animation,
 	or to do your own custom death animation before your custom menu!
 
+	Passive generic scripts don't run during this script. If one of them handles a
+	:ref:`websocket<classes_websocket>`, this script has to receive its messages in
+	the meantime.
+
 .. scrinfo:: Hero Script onWin
 	:type: hero
 	:pointer: Hero
